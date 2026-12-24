@@ -27,11 +27,13 @@ use tower_http::trace::TraceLayer;
 
 async fn healthz(State(state): State<AppState>) -> Json<Value> {
     let uptime_secs = (Utc::now() - state.started_at).num_seconds().max(0);
+    let storage_health = state.store.storage_health();
     Json(json!({
         "status": "ok",
         "service": "elementa-server",
         "version": elementa_core::ENGINE_VERSION,
         "storage": state.store.backend_name(),
+        "storage_health": storage_health,
         "uptime_secs": uptime_secs,
         "catalog": catalog_summary(),
     }))

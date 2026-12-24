@@ -1,5 +1,6 @@
 pub mod memory;
 pub mod mongo;
+pub mod resilient;
 
 use crate::error::AppResult;
 use crate::models::{
@@ -192,9 +193,35 @@ pub fn validate_and_apply_mutation(
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StorageHealth {
+    pub backend: String,
+    pub mongodb_configured: bool,
+    pub mongodb_connected: bool,
+    pub degraded: bool,
+    pub reconnect_attempts: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
 #[async_trait]
 pub trait StorageBackend: Send + Sync {
     fn backend_name(&self) -> &'static str;
+
+    fn storage_health(&self) -> StorageHealth {
+        let is_mongo = self.backend_name() == "mongodb";
+        StorageHealth {
+            backend: self.backend_name().to_string(),
+            mongodb_configured: is_mongo,
+            mongodb_connected: is_mongo,
+            degraded: false,
+            reconnect_attempts: 0,
+            last_error: None,
+            hint: None,
+        }
+    }
 
     async fn ensure_indexes(&self) -> AppResult<()>;
 

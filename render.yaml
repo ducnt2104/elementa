@@ -23,6 +23,10 @@ services:
         sync: false
       - key: MONGODB_DB
         value: elementa_v4
+      - key: MONGODB_REQUIRED
+        value: "false"
+      - key: MONGODB_CONNECT_TIMEOUT_SECS
+        value: "10"
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_TTL_HOURS

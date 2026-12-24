@@ -35,6 +35,7 @@ pub async fn admin_overview(
 
     Ok(Json(json!({
         "storage_backend": state.store.backend_name(),
+        "storage_health": state.store.storage_health(),
         "uptime_secs": uptime_secs,
         "online_ccu": online_ccu,
         "active_matches": active_matches,

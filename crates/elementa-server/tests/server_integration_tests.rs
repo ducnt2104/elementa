@@ -2076,3 +2076,79 @@ async fn test_ws_v45_duel_pvp_anticheat_and_reconnect() {
     let _ = ws1.close(None).await;
     let _ = std::fs::remove_dir_all(dist);
 }
+
+// ============================================================================
+// RESILIENT MONGODB STARTUP FALLBACK, TELEMETRY & STRICT MODE
+// ============================================================================
+
+#[tokio::test]
+async fn test_resilient_mongodb_fallback_and_strict_mode() {
+    use elementa_server::storage::mongo::diagnose_mongo_error;
+
+    // 1. Diagnostic classification catches Atlas TLS alert 80 / InternalError
+    let atlas_err = "MongoDB ping failed: Kind: Server selection timeout: No available servers. Topology: { Servers: [ { Error: Kind: I/O error: received fatal alert: InternalError } ] }";
+    let hint = diagnose_mongo_error(atlas_err).expect("must produce Atlas IP whitelist hint");
+    assert!(hint.contains("0.0.0.0/0"));
+    assert!(hint.contains("Network Access"));
+
+    let auth_hint = diagnose_mongo_error("Command failed: AuthenticationFailed (bad auth)")
+        .expect("must produce auth hint");
+    assert!(auth_hint.contains("authentication"));
+
+    // 2. Resilient mode (default: mongodb_required = false) degrades cleanly instead of crashing
+    let dist_resilient = create_temp_dist();
+    let mut cfg = ServerConfig::for_testing(
+        "test-jwt-secret-key-at-least-32-bytes-long",
+        Some("admin-fallback@elementa.test".to_string()),
+        Some("AdminFallback123!".to_string()),
+        dist_resilient.clone(),
+    );
+    cfg.mongodb_uri =
+        Some("mongodb://127.0.0.1:1/?connectTimeoutMS=250&serverSelectionTimeoutMS=250".to_string());
+    cfg.mongodb_required = false;
+    cfg.mongodb_connect_timeout_secs = 1;
+
+    let (app, _state) = build_app(cfg)
+        .await
+        .expect("resilient startup should fall back to memory_fallback instead of exiting");
+
+    let (status, health) = send_json(&app, Method::GET, "/healthz", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(health["status"], "ok");
+    assert_eq!(health["storage"], "memory_fallback");
+    assert_eq!(health["storage_health"]["mongodb_configured"], true);
+    assert_eq!(health["storage_health"]["mongodb_connected"], false);
+    assert_eq!(health["storage_health"]["degraded"], true);
+    assert!(health["storage_health"]["last_error"].is_string());
+
+    // Super admin must still be bootstrapped & usable on fallback store
+    let (login_status, login_body) =
+        login_user(&app, "admin-fallback@elementa.test", "AdminFallback123!").await;
+    assert_eq!(login_status, StatusCode::OK, "fallback admin login failed: {login_body}");
+
+    let _ = std::fs::remove_dir_all(dist_resilient);
+
+    // 3. Strict mode (mongodb_required = true) fails fast with error
+    let dist_strict = create_temp_dist();
+    let mut strict_cfg = ServerConfig::for_testing(
+        "test-jwt-secret-key-at-least-32-bytes-long",
+        None,
+        None,
+        dist_strict.clone(),
+    );
+    strict_cfg.mongodb_uri =
+        Some("mongodb://127.0.0.1:1/?connectTimeoutMS=250&serverSelectionTimeoutMS=250".to_string());
+    strict_cfg.mongodb_required = true;
+    strict_cfg.mongodb_connect_timeout_secs = 1;
+
+    let strict_err = match build_app(strict_cfg).await {
+        Ok(_) => panic!("strict mode must return Err when MongoDB is unreachable"),
+        Err(e) => e,
+    };
+    assert!(
+        strict_err.to_string().contains("MongoDB ping failed"),
+        "unexpected strict error: {strict_err}"
+    );
+
+    let _ = std::fs::remove_dir_all(dist_strict);
+}

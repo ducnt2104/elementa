@@ -8,6 +8,8 @@ pub struct ServerConfig {
     pub static_dir: PathBuf,
     pub mongodb_uri: Option<String>,
     pub mongodb_db: String,
+    pub mongodb_required: bool,
+    pub mongodb_connect_timeout_secs: u64,
     pub jwt_secret: String,
     pub jwt_ttl_hours: i64,
     pub admin_bootstrap_email: Option<String>,
@@ -35,14 +37,24 @@ impl ServerConfig {
 
         let mongodb_uri = std::env::var("MONGODB_URI")
             .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
+            .and_then(|s| sanitize_env_uri(&s));
 
         let mongodb_db = std::env::var("MONGODB_DB")
             .ok()
-            .map(|s| s.trim().to_string())
+            .map(|s| s.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "elementa_v4".to_string());
+
+        let mongodb_required = std::env::var("MONGODB_REQUIRED")
+            .ok()
+            .map(|s| parse_env_bool(&s))
+            .unwrap_or(false);
+
+        let mongodb_connect_timeout_secs = std::env::var("MONGODB_CONNECT_TIMEOUT_SECS")
+            .ok()
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .map(|v| v.clamp(1, 60))
+            .unwrap_or(10);
 
         let jwt_secret = std::env::var("JWT_SECRET")
             .ok()
@@ -113,6 +125,8 @@ impl ServerConfig {
             static_dir,
             mongodb_uri,
             mongodb_db,
+            mongodb_required,
+            mongodb_connect_timeout_secs,
             jwt_secret,
             jwt_ttl_hours,
             admin_bootstrap_email,
@@ -137,6 +151,8 @@ impl ServerConfig {
             static_dir,
             mongodb_uri: None,
             mongodb_db: "elementa_v4_test".to_string(),
+            mongodb_required: false,
+            mongodb_connect_timeout_secs: 5,
             jwt_secret: jwt_secret.into(),
             jwt_ttl_hours: 24,
             admin_bootstrap_email: admin_email,
@@ -147,5 +163,62 @@ impl ServerConfig {
             rate_limit_rpm: 10_000,
             ws_reconnect_grace_secs: 30,
         }
+    }
+}
+
+/// Trim whitespace and accidental outer quotes when copying connection URIs into cloud dashboards.
+pub fn sanitize_env_uri(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let unquoted = trimmed
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| {
+            trimmed
+                .strip_prefix('\'')
+                .and_then(|s| s.strip_suffix('\''))
+        })
+        .unwrap_or(trimmed)
+        .trim();
+    if unquoted.is_empty() {
+        None
+    } else {
+        Some(unquoted.to_string())
+    }
+}
+
+/// Parse common boolean environment variable representations (`true`/`1`/`yes`/`on`).
+pub fn parse_env_bool(raw: &str) -> bool {
+    matches!(
+        raw.trim()
+            .trim_matches(|c| c == '"' || c == '\'')
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes" | "on"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sanitize_env_uri_and_parse_bool() {
+        assert_eq!(
+            sanitize_env_uri("  \"mongodb+srv://u:p@cluster.mongodb.net/?retryWrites=true\"  "),
+            Some("mongodb+srv://u:p@cluster.mongodb.net/?retryWrites=true".to_string())
+        );
+        assert_eq!(
+            sanitize_env_uri("'mongodb://127.0.0.1:27017'"),
+            Some("mongodb://127.0.0.1:27017".to_string())
+        );
+        assert_eq!(sanitize_env_uri("   \"\"   "), None);
+
+        assert!(parse_env_bool("true"));
+        assert!(parse_env_bool("TRUE"));
+        assert!(parse_env_bool("1"));
+        assert!(parse_env_bool(" yes "));
+        assert!(!parse_env_bool("false"));
+        assert!(!parse_env_bool("0"));
+        assert!(!parse_env_bool(""));
     }
 }

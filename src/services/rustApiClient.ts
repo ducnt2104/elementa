@@ -709,6 +709,15 @@ export interface HealthzResponse {
   service: string;
   version: string;
   storage: string;
+  storage_health?: {
+    backend: string;
+    mongodb_configured: boolean;
+    mongodb_connected: boolean;
+    degraded: boolean;
+    reconnect_attempts: number;
+    last_error?: string;
+    hint?: string;
+  };
   uptime_secs: number;
   catalog?: Record<string, unknown>;
 }
@@ -935,7 +944,7 @@ export class RustApiClient {
         return null;
       }
       const data = (await res.json()) as HealthzResponse;
-      this.serverReachable = data.status === 'ok';
+      this.serverReachable = data.status === 'ok' || data.status === 'degraded';
       return data;
     } catch {
       this.lastHealthCheckMs = Date.now();

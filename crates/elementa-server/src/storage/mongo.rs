@@ -16,8 +16,57 @@ use mongodb::options::{ClientOptions, IndexOptions, ReturnDocument};
 use mongodb::{Client, ClientSession, Collection, Database, IndexModel};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::time::Duration;
 
 const CONFIG_DOC_ID: &str = "singleton_runtime_config";
+
+/// Classify common MongoDB Atlas / driver connection failures into concrete remediation advice.
+pub fn diagnose_mongo_error(error_msg: &str) -> Option<&'static str> {
+    let lower = error_msg.to_ascii_lowercase();
+    if lower.contains("received fatal alert: internalerror")
+        || lower.contains("tlsv1 alert internal error")
+        || lower.contains("alert number 80")
+    {
+        return Some(
+            "MongoDB Atlas rejected the TLS handshake (fatal alert: InternalError). Add 0.0.0.0/0 (or Render static outbound IPs) to MongoDB Atlas -> Security -> Network Access -> IP Access List.",
+        );
+    }
+    if lower.contains("authenticationfailed")
+        || lower.contains("bad auth")
+        || lower.contains("auth failed")
+    {
+        return Some(
+            "MongoDB Atlas authentication failed. Verify the database username, URL-encoded password, and readWrite permissions in MONGODB_URI.",
+        );
+    }
+    if lower.contains("invalid mongodb_uri") || lower.contains("invalid connection string") {
+        return Some(
+            "MONGODB_URI format is invalid. Copy the exact mongodb+srv:// URI from MongoDB Atlas without extra quotes or spaces.",
+        );
+    }
+    if lower.contains("dnsresolve") || lower.contains("no records found") {
+        return Some(
+            "MongoDB SRV DNS resolution failed. Verify the cluster hostname in MONGODB_URI.",
+        );
+    }
+    if lower.contains("server selection timeout") || lower.contains("no available servers") {
+        return Some(
+            "MongoDB server selection timed out. Check that the Atlas cluster is active (not paused) and that 0.0.0.0/0 is allowlisted in MongoDB Atlas -> Security -> Network Access.",
+        );
+    }
+    None
+}
+
+/// Returns `true` for errors that will not resolve by retrying 1-2s later during startup
+/// (e.g. Atlas IP allowlist TLS rejection, wrong credentials, or malformed URI).
+pub fn is_likely_non_transient_startup_error(error_msg: &str) -> bool {
+    let lower = error_msg.to_ascii_lowercase();
+    lower.contains("received fatal alert: internalerror")
+        || lower.contains("tlsv1 alert internal error")
+        || lower.contains("authenticationfailed")
+        || lower.contains("bad auth")
+        || lower.contains("invalid mongodb_uri")
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct StoredRuntimeConfig {
@@ -38,17 +87,40 @@ pub struct MongoStore {
 
 impl MongoStore {
     pub async fn connect(uri: &str, db_name: &str) -> AppResult<Self> {
+        Self::connect_with_timeouts(
+            uri,
+            db_name,
+            Duration::from_secs(10),
+            Duration::from_secs(12),
+        )
+        .await
+    }
+
+    pub async fn connect_with_timeouts(
+        uri: &str,
+        db_name: &str,
+        connect_timeout: Duration,
+        server_selection_timeout: Duration,
+    ) -> AppResult<Self> {
         let mut opts = ClientOptions::parse(uri)
             .await
             .map_err(|e| AppError::Internal(format!("Invalid MONGODB_URI: {e}")))?;
         opts.app_name = Some("elementa-v4-server".to_string());
+        opts.connect_timeout.get_or_insert(connect_timeout);
+        opts.server_selection_timeout
+            .get_or_insert(server_selection_timeout);
         let client = Client::with_options(opts)
             .map_err(|e| AppError::Internal(format!("MongoDB client init failed: {e}")))?;
         let db = client.database(db_name);
         // Verify connectivity
-        db.run_command(doc! { "ping": 1 })
-            .await
-            .map_err(|e| AppError::Internal(format!("MongoDB ping failed: {e}")))?;
+        db.run_command(doc! { "ping": 1 }).await.map_err(|e| {
+            let base = format!("MongoDB ping failed: {e}");
+            if let Some(hint) = diagnose_mongo_error(&base) {
+                AppError::Internal(format!("{base} | Hint: {hint}"))
+            } else {
+                AppError::Internal(base)
+            }
+        })?;
 
         let store = Self { client, db };
         store.ensure_indexes().await?;
