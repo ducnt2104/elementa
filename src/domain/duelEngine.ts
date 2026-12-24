@@ -252,6 +252,19 @@ export class DuelEngine {
   public fastEffectTimingBox: FastEffectTimingBox = 'BOX_A_OPEN_GAME_STATE'; // Rulebook v10 tr. 44-47 Fast Effect Timing Chart
   public priorityPlayerId: string = 'player';
   public consecutivePriorityPasses: number = 0;
+  public manualAiExecution: boolean = false; // When true, UI drives AI step-by-step via executeNextAiStep()
+  private aiTurnFlags = {
+    checkedSurrender: false,
+    triedPendulum: false,
+    triedExtraDeck: false,
+    triedRitual: false,
+    triedReactionMp1: false,
+    triedReactionMp2: false,
+    optimizedPositions: false,
+    spellsCastCount: 0,
+    trapsSetCount: 0,
+    battleCheckedSlots: new Set<number>(),
+  };
 
   public setEnforceTurnOneNoAttack(enabled: boolean): void {
     this.enforceTurnOneNoAttack = enabled;
@@ -993,9 +1006,12 @@ export class DuelEngine {
     this.currentPhase = 'MAIN_PHASE_1';
     this.addLog(duelist.name, `Chuyển sang Pha Chính 1 (Main Phase 1). Hãy triệu hồi và triển khai chiến thuật!`, 'INFO');
 
-    // If AI's turn, trigger AI thought process
+    // If AI's turn, either run synchronously (tests/legacy) or wait for UI stepped Action Queue
     if (duelistId === 'opponent') {
-      this.runAiTurn();
+      this.resetAiTurnFlags();
+      if (!this.manualAiExecution) {
+        this.runAiTurn();
+      }
     }
   }
 
@@ -10006,5 +10022,515 @@ export class DuelEngine {
     }
 
     return false;
+  }
+
+  // ==========================================
+  // STEPPED AI ACTION QUEUE & SNAPSHOT SERIALIZATION
+  // ==========================================
+  private resetAiTurnFlags() {
+    this.aiTurnFlags = {
+      checkedSurrender: false,
+      triedPendulum: false,
+      triedExtraDeck: false,
+      triedRitual: false,
+      triedReactionMp1: false,
+      triedReactionMp2: false,
+      optimizedPositions: false,
+      spellsCastCount: 0,
+      trapsSetCount: 0,
+      battleCheckedSlots: new Set<number>(),
+    };
+  }
+
+  /**
+   * Executes strictly ONE atomic AI decision step so the UI can display a natural
+   * Thinking indicator (0.7-1.2s) and Enlarged Card Spotlight (1.1s) between every play.
+   */
+  public executeNextAiStep(): {
+    done: boolean;
+    actionType:
+      | 'FIELD'
+      | 'SUMMON'
+      | 'EXTRA_SUMMON'
+      | 'REACTION'
+      | 'SPELL'
+      | 'SET_TRAP'
+      | 'ENTER_BATTLE'
+      | 'ATTACK'
+      | 'ENTER_MAIN2'
+      | 'END_TURN'
+      | 'SURRENDER'
+      | 'NONE';
+    card?: PlayableCardDef;
+    subtitleVi: string;
+    equation?: string;
+    phaseAfter: DuelPhase;
+    isBossSummon?: boolean;
+  } {
+    if (this.outcome !== 'IN_PROGRESS' || this.activePlayerId !== 'opponent') {
+      return {
+        done: true,
+        actionType: 'NONE',
+        subtitleVi: 'Lượt của đối thủ đã kết thúc.',
+        phaseAfter: this.currentPhase,
+      };
+    }
+
+    const ai = this.opponent;
+
+    if (!this.aiTurnFlags.checkedSurrender) {
+      this.aiTurnFlags.checkedSurrender = true;
+      if (this.aiCheckSurrenderCondition()) {
+        return {
+          done: true,
+          actionType: 'SURRENDER',
+          subtitleVi: `${ai.name} tuyên bố đầu hàng trước áp đảo hóa học của bạn!`,
+          phaseAfter: this.currentPhase,
+        };
+      }
+    }
+
+    // ---- MAIN PHASE 1 ----
+    if (this.currentPhase === 'MAIN_PHASE_1') {
+      // 1. Field Environment card
+      const fieldCard = ai.hand.find(
+        (c) => c.def.cardType === 'FIELD_ENVIRONMENT' && ai.mana >= c.def.manaCost,
+      );
+      if (fieldCard) {
+        this.activateSpellFromHand('opponent', fieldCard.uid);
+        return {
+          done: this.outcome !== 'IN_PROGRESS',
+          actionType: 'FIELD',
+          card: fieldCard.def,
+          subtitleVi: `${ai.name} kích hoạt Môi Trường [${fieldCard.def.name}]!`,
+          equation: fieldCard.def.relatedEquation,
+          phaseAfter: this.currentPhase,
+        };
+      }
+
+      // 2. Normal / Tribute Summon (1 per turn)
+      if (ai.normalSummonsRemaining > 0) {
+        const beforeMonsters = ai.monsterZones.map((s) => s?.card?.uid || null);
+        this.aiPlayNormalSummonStrategy();
+        const summonedSlot = ai.monsterZones.find(
+          (s, idx) => s && s.card && s.card.uid !== beforeMonsters[idx],
+        );
+        if (summonedSlot && summonedSlot.card) {
+          const def = summonedSlot.card.def;
+          return {
+            done: this.outcome !== 'IN_PROGRESS',
+            actionType: 'SUMMON',
+            card: def,
+            subtitleVi: `${ai.name} triệu hồi [${def.name}] (${def.atk ?? 0} ATK / ${def.def ?? 0} DEF)!`,
+            equation: def.relatedEquation,
+            phaseAfter: this.currentPhase,
+            isBossSummon: (def.level || 0) >= 7 || (def.atk || 0) >= 2500,
+          };
+        }
+        // Prevent infinite loop if AI has no valid summon target
+        ai.normalSummonsRemaining = 0;
+      }
+
+      // 3. Extra Deck (Fusion / Synchro / Xyz / Link)
+      if (!this.aiTurnFlags.triedExtraDeck) {
+        this.aiTurnFlags.triedExtraDeck = true;
+        const beforeExtra = ai.monsterZones.map((s) => s?.card?.uid || null);
+        const beforeEmz = ai.extraMonsterZone?.card?.uid || null;
+        this.aiPlayExtraDeckStrategy();
+        const newSlot = ai.monsterZones.find(
+          (s, idx) => s && s.card && s.card.uid !== beforeExtra[idx],
+        );
+        const newEmz =
+          ai.extraMonsterZone?.card && ai.extraMonsterZone.card.uid !== beforeEmz
+            ? ai.extraMonsterZone.card
+            : null;
+        const summonedCard = newEmz?.def || newSlot?.card?.def;
+        if (summonedCard) {
+          return {
+            done: this.outcome !== 'IN_PROGRESS',
+            actionType: 'EXTRA_SUMMON',
+            card: summonedCard,
+            subtitleVi: `${ai.name} Tổng Hợp thành công [${summonedCard.name}]!`,
+            equation:
+              summonedCard.synthesisRecipe?.pedagogicalEquation ||
+              summonedCard.relatedEquation,
+            phaseAfter: this.currentPhase,
+            isBossSummon: true,
+          };
+        }
+      }
+
+      // 4. Chemical Reaction Combo
+      if (!this.aiTurnFlags.triedReactionMp1 && this.aiLevel !== 'NOVICE') {
+        this.aiTurnFlags.triedReactionMp1 = true;
+        const prevLogLen = this.logs.length;
+        this.aiPlayChemicalReactionStrategy();
+        if (this.logs.length > prevLogLen) {
+          const reactionLog = this.logs
+            .slice(prevLogLen)
+            .find((l) => l.type === 'CHEMICAL_REACTION' || l.message.includes('Phản ứng') || l.message.includes('→'));
+          if (reactionLog) {
+            return {
+              done: this.outcome !== 'IN_PROGRESS',
+              actionType: 'REACTION',
+              subtitleVi: `${ai.name} kích hoạt Phản Ứng Hóa Học!`,
+              equation: reactionLog.scientificNote || reactionLog.message,
+              phaseAfter: this.currentPhase,
+            };
+          }
+        }
+      }
+
+      // 5. Playable Reaction / Equip Spell (max 2 per turn for readable pacing)
+      if (this.aiTurnFlags.spellsCastCount < 2) {
+        const spell = ai.hand.find(
+          (c) =>
+            (c.def.cardType === 'REACTION_SPELL' || c.def.cardType === 'EQUIP_CATALYST') &&
+            c.def.spellTrapSubtype !== 'RITUAL_SPELL' &&
+            c.def.id !== 'card_spell_crystallization_ritual' &&
+            ai.mana >= c.def.manaCost,
+        );
+        if (spell) {
+          this.aiTurnFlags.spellsCastCount++;
+          const ok = this.activateSpellFromHand('opponent', spell.uid);
+          if (ok.success) {
+            return {
+              done: this.outcome !== 'IN_PROGRESS',
+              actionType: 'SPELL',
+              card: spell.def,
+              subtitleVi: `${ai.name} kích hoạt Phép [${spell.def.name}]!`,
+              equation: spell.def.relatedEquation,
+              phaseAfter: this.currentPhase,
+            };
+          }
+        }
+      }
+
+      // 6. Set a Trap face-down (max 1 in MP1)
+      if (this.aiTurnFlags.trapsSetCount < 1) {
+        const trap = ai.hand.find((c) => c.def.cardType === 'TRAP');
+        const hasEmptySt = ai.spellTrapZones.some((s) => s === null);
+        if (trap && hasEmptySt) {
+          this.aiTurnFlags.trapsSetCount++;
+          this.setSpellTrap('opponent', trap.uid);
+          return {
+            done: this.outcome !== 'IN_PROGRESS',
+            actionType: 'SET_TRAP',
+            subtitleVi: `${ai.name} úp 1 lá bài Bẫy bí mật xuống hàng sau.`,
+            phaseAfter: this.currentPhase,
+          };
+        }
+      }
+
+      // Optimize positions silently before Battle
+      if (!this.aiTurnFlags.optimizedPositions && this.aiLevel !== 'NOVICE') {
+        this.aiTurnFlags.optimizedPositions = true;
+        this.aiOptimizeMonsterPositions();
+      }
+
+      // Check if AI has attackers ready; otherwise skip directly to End Phase
+      const hasAttackers = ai.monsterZones.some(
+        (s) => s && s.card && s.position === 'FACE_UP_ATTACK' && !s.hasAttackedThisTurn,
+      );
+      if (!hasAttackers || (this.enforceTurnOneNoAttack && this.currentTurn === 1)) {
+        this.currentPhase = 'END_PHASE';
+        this.resolveEndPhase('opponent');
+        return {
+          done: true,
+          actionType: 'END_TURN',
+          subtitleVi: `${ai.name} kết thúc lượt. Đến lượt chiến thuật của bạn!`,
+          phaseAfter: this.currentPhase,
+        };
+      }
+
+      this.advancePhase(); // -> BATTLE_PHASE
+      return {
+        done: this.outcome !== 'IN_PROGRESS',
+        actionType: 'ENTER_BATTLE',
+        subtitleVi: `${ai.name} tiến vào Pha Chiến Đấu!`,
+        phaseAfter: this.currentPhase,
+      };
+    }
+
+    // ---- BATTLE PHASE (1 attack per step!) ----
+    if (this.currentPhase === 'BATTLE_PHASE') {
+      const attacker = ai.monsterZones.find(
+        (s) =>
+          s &&
+          s.card &&
+          s.position === 'FACE_UP_ATTACK' &&
+          !s.hasAttackedThisTurn &&
+          !this.aiTurnFlags.battleCheckedSlots.has(s.slotIndex),
+      );
+
+      if (attacker && attacker.card) {
+        this.aiTurnFlags.battleCheckedSlots.add(attacker.slotIndex);
+        const atkVal = (attacker.card.def.atk || 0) + attacker.tempAtkBoost;
+        const playerMonsters = this.player.monsterZones.filter((s) => s && s.card);
+
+        if (playerMonsters.length === 0) {
+          const res = this.declareAttack(attacker.slotIndex, 'DIRECT');
+          return {
+            done: this.outcome !== 'IN_PROGRESS',
+            actionType: 'ATTACK',
+            card: attacker.card.def,
+            subtitleVi: `${ai.name} dùng [${attacker.card.def.name}] tấn công trực tiếp! ${res.message}`,
+            equation: attacker.card.def.relatedEquation,
+            phaseAfter: this.currentPhase,
+          };
+        }
+
+        const onlyDefense = playerMonsters.every((p) => p && p.position !== 'FACE_UP_ATTACK');
+        if (attacker.card.def.effectCode === 'ELEM_F_MAX_OX' && onlyDefense) {
+          const res = this.declareAttack(attacker.slotIndex, 'DIRECT');
+          return {
+            done: this.outcome !== 'IN_PROGRESS',
+            actionType: 'ATTACK',
+            card: attacker.card.def,
+            subtitleVi: `[Flo Độ Âm Điện Tuyệt Đối] ${attacker.card.def.name} xuyên thủng tấn công trực tiếp! ${res.message}`,
+            phaseAfter: this.currentPhase,
+          };
+        }
+
+        let bestTargetSlot: number | null = null;
+        let maxKillValue = -9999;
+        let targetName = '';
+        for (const pSlot of playerMonsters) {
+          if (!pSlot || !pSlot.card) continue;
+          if (pSlot.position === 'FACE_UP_ATTACK') {
+            const pAtk = (pSlot.card.def.atk || 0) + pSlot.tempAtkBoost;
+            if (atkVal >= pAtk) {
+              const score = atkVal - pAtk + 500;
+              if (score > maxKillValue) {
+                maxKillValue = score;
+                bestTargetSlot = pSlot.slotIndex;
+                targetName = pSlot.card.def.name;
+              }
+            }
+          } else {
+            const pDef = (pSlot.card.def.def || 0) + pSlot.tempDefBoost;
+            if (atkVal > pDef) {
+              const score = 200;
+              if (score > maxKillValue) {
+                maxKillValue = score;
+                bestTargetSlot = pSlot.slotIndex;
+                targetName = pSlot.card.def.name;
+              }
+            }
+          }
+        }
+
+        if (bestTargetSlot !== null) {
+          const res = this.declareAttack(attacker.slotIndex, bestTargetSlot);
+          return {
+            done: this.outcome !== 'IN_PROGRESS',
+            actionType: 'ATTACK',
+            card: attacker.card.def,
+            subtitleVi: `[${attacker.card.def.name}] tấn công [${targetName}]! ${res.message}`,
+            equation: attacker.card.def.relatedEquation,
+            phaseAfter: this.currentPhase,
+          };
+        }
+
+        // Attacker chose not to suicide-attack; immediately evaluate next attacker in next tick
+        return this.executeNextAiStep();
+      }
+
+      this.advancePhase(); // -> MAIN_PHASE_2
+      return {
+        done: this.outcome !== 'IN_PROGRESS',
+        actionType: 'ENTER_MAIN2',
+        subtitleVi: `${ai.name} chuyển sang Pha Chính 2 để củng cố trận địa.`,
+        phaseAfter: this.currentPhase,
+      };
+    }
+
+    // ---- MAIN PHASE 2 & END PHASE ----
+    if (this.currentPhase === 'MAIN_PHASE_2') {
+      if (this.aiTurnFlags.trapsSetCount < 2) {
+        const trap = ai.hand.find((c) => c.def.cardType === 'TRAP');
+        const hasEmptySt = ai.spellTrapZones.some((s) => s === null);
+        if (trap && hasEmptySt) {
+          this.aiTurnFlags.trapsSetCount++;
+          this.setSpellTrap('opponent', trap.uid);
+          return {
+            done: this.outcome !== 'IN_PROGRESS',
+            actionType: 'SET_TRAP',
+            subtitleVi: `${ai.name} úp thêm 1 lá Bẫy phòng thủ trước khi kết thúc lượt.`,
+            phaseAfter: this.currentPhase,
+          };
+        }
+      }
+
+      this.advancePhase(); // -> END_PHASE -> Player's Turn
+      return {
+        done: true,
+        actionType: 'END_TURN',
+        subtitleVi: `${ai.name} kết thúc lượt. Đến lượt của bạn!`,
+        phaseAfter: this.currentPhase,
+      };
+    }
+
+    // Fallback: close opponent turn cleanly
+    this.currentPhase = 'END_PHASE';
+    this.resolveEndPhase('opponent');
+    return {
+      done: true,
+      actionType: 'END_TURN',
+      subtitleVi: `${ai.name} kết thúc lượt.`,
+      phaseAfter: this.currentPhase,
+    };
+  }
+
+  /**
+   * Serializes the live TCG Duel state into a compact JSON snapshot for Auto-Reconnect (F5).
+   */
+  public serializeSnapshot(): Record<string, unknown> {
+    const serializeCard = (c: CardInstance) => ({
+      uid: c.uid,
+      defId: c.def.id,
+      ownerId: c.ownerId,
+      isFaceUpInExtraDeck: Boolean(c.isFaceUpInExtraDeck),
+    });
+
+    const serializeDuelist = (d: DuelistState) => ({
+      id: d.id,
+      name: d.name,
+      lp: d.lp,
+      mana: d.mana,
+      maxMana: d.maxMana,
+      normalSummonsRemaining: d.normalSummonsRemaining,
+      deck: d.deck.map(serializeCard),
+      extraDeck: d.extraDeck.map(serializeCard),
+      hand: d.hand.map(serializeCard),
+      graveyard: d.graveyard.map(serializeCard),
+      banished: (d.banished || []).map(serializeCard),
+      fieldZone: d.fieldZone ? serializeCard(d.fieldZone) : null,
+      monsterZones: d.monsterZones.map((slot) =>
+        slot && slot.card
+          ? {
+              slotIndex: slot.slotIndex,
+              card: serializeCard(slot.card),
+              position: slot.position,
+              hasAttackedThisTurn: slot.hasAttackedThisTurn,
+              hasChangedPositionThisTurn: slot.hasChangedPositionThisTurn,
+              turnSummoned: slot.turnSummoned,
+              tempAtkBoost: slot.tempAtkBoost,
+              tempDefBoost: slot.tempDefBoost,
+            }
+          : null,
+      ),
+      spellTrapZones: d.spellTrapZones.map((slot) =>
+        slot && slot.card
+          ? {
+              slotIndex: slot.slotIndex,
+              card: serializeCard(slot.card),
+              isFaceUp: slot.isFaceUp,
+              turnSet: slot.turnSet,
+            }
+          : null,
+      ),
+    });
+
+    return {
+      schema: 'ELEMENTA_TCG_SNAPSHOT_V1',
+      currentTurn: this.currentTurn,
+      activePlayerId: this.activePlayerId,
+      currentPhase: this.currentPhase,
+      outcome: this.outcome,
+      aiLevel: this.aiLevel,
+      environment: this.environment,
+      player: serializeDuelist(this.player),
+      opponent: serializeDuelist(this.opponent),
+      logs: this.logs.slice(-40),
+    };
+  }
+
+  /**
+   * Restores a live TCG DuelEngine from a saved BattleGuard snapshot.
+   */
+  public restoreFromSnapshot(snapshot: Record<string, unknown>): boolean {
+    try {
+      if (!snapshot || snapshot.schema !== 'ELEMENTA_TCG_SNAPSHOT_V1') return false;
+
+      const hydrateCard = (raw: any): CardInstance | null => {
+        if (!raw || !raw.defId) return null;
+        const def = getPlayableCardById(String(raw.defId));
+        if (!def) return null;
+        return {
+          uid: String(raw.uid || `restored_${Math.random().toString(36).slice(2, 8)}`),
+          def,
+          ownerId: String(raw.ownerId || 'player'),
+          isFaceUpInExtraDeck: Boolean(raw.isFaceUpInExtraDeck),
+        };
+      };
+
+      const hydrateDuelist = (target: DuelistState, raw: any) => {
+        if (!raw) return;
+        target.name = String(raw.name || target.name);
+        target.lp = Number(raw.lp ?? 8000);
+        target.mana = Number(raw.mana ?? 1);
+        target.maxMana = Number(raw.maxMana ?? 1);
+        target.normalSummonsRemaining = Number(raw.normalSummonsRemaining ?? 1);
+        target.deck = (Array.isArray(raw.deck) ? raw.deck : []).map(hydrateCard).filter((x: CardInstance | null): x is CardInstance => Boolean(x));
+        target.extraDeck = (Array.isArray(raw.extraDeck) ? raw.extraDeck : []).map(hydrateCard).filter((x: CardInstance | null): x is CardInstance => Boolean(x));
+        target.hand = (Array.isArray(raw.hand) ? raw.hand : []).map(hydrateCard).filter((x: CardInstance | null): x is CardInstance => Boolean(x));
+        target.graveyard = (Array.isArray(raw.graveyard) ? raw.graveyard : []).map(hydrateCard).filter((x: CardInstance | null): x is CardInstance => Boolean(x));
+        target.banished = (Array.isArray(raw.banished) ? raw.banished : []).map(hydrateCard).filter((x: CardInstance | null): x is CardInstance => Boolean(x));
+        target.fieldZone = raw.fieldZone ? hydrateCard(raw.fieldZone) : null;
+
+        target.monsterZones = [null, null, null, null, null];
+        if (Array.isArray(raw.monsterZones)) {
+          raw.monsterZones.forEach((slot: any, idx: number) => {
+            if (idx >= 5 || !slot || !slot.card) return;
+            const c = hydrateCard(slot.card);
+            if (!c) return;
+            target.monsterZones[idx] = {
+              slotIndex: idx,
+              card: c,
+              position: (slot.position as MonsterBattlePosition) || 'FACE_UP_ATTACK',
+              hasAttackedThisTurn: Boolean(slot.hasAttackedThisTurn),
+              hasChangedPositionThisTurn: Boolean(slot.hasChangedPositionThisTurn),
+              turnSummoned: Number(slot.turnSummoned || 1),
+              tempAtkBoost: Number(slot.tempAtkBoost || 0),
+              tempDefBoost: Number(slot.tempDefBoost || 0),
+            };
+          });
+        }
+
+        target.spellTrapZones = [null, null, null, null, null];
+        if (Array.isArray(raw.spellTrapZones)) {
+          raw.spellTrapZones.forEach((slot: any, idx: number) => {
+            if (idx >= 5 || !slot || !slot.card) return;
+            const c = hydrateCard(slot.card);
+            if (!c) return;
+            target.spellTrapZones[idx] = {
+              slotIndex: idx,
+              card: c,
+              isFaceUp: Boolean(slot.isFaceUp),
+              turnSet: Number(slot.turnSet || 1),
+            };
+          });
+        }
+      };
+
+      this.currentTurn = Number(snapshot.currentTurn || 1);
+      this.activePlayerId = String(snapshot.activePlayerId || 'player');
+      this.currentPhase = (snapshot.currentPhase as DuelPhase) || 'MAIN_PHASE_1';
+      this.outcome = (snapshot.outcome as DuelOutcome) || 'IN_PROGRESS';
+      this.aiLevel = (snapshot.aiLevel as AiLevel) || this.aiLevel;
+      if (snapshot.environment && typeof snapshot.environment === 'object') {
+        this.environment = { ...this.environment, ...(snapshot.environment as any) };
+      }
+      hydrateDuelist(this.player, snapshot.player);
+      hydrateDuelist(this.opponent, snapshot.opponent);
+      if (Array.isArray(snapshot.logs)) {
+        this.logs = snapshot.logs as DuelLogEntry[];
+      }
+      this.addLog('SYSTEM', 'Đã kết nối lại và khôi phục chính xác trạng thái trận đấu!', 'INFO');
+      return true;
+    } catch {
+      return false;
+    }
   }
 }

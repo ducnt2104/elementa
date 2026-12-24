@@ -1,12 +1,13 @@
 use crate::error::{AppError, AppResult};
 use crate::models::{
     AdminAuditLog, EconomyStats, EconomyTransaction, GiftcodeRecord, GiftcodeRedemption,
-    GlobalMail, InboxItemView, PersonalMail, RewardBundle, ServerRuntimeConfig, UserMailClaim,
-    UserRecord,
+    GlobalMail, InboxItemView, LiveCardRecord, LiveDeckRecord, LiveHeroRecord, LiveShopItemRecord,
+    MatchHistoryRecord, MatchReplayRecord, MatchSnapshotRecord, PersonalMail, RewardBundle,
+    ServerRuntimeConfig, UserMailClaim, UserRecord,
 };
 use crate::storage::{
-    apply_rewards_to_user, validate_and_apply_mutation, ClaimAllResult, EconomyMutationRequest,
-    EconomyMutationResult, GiftcodeRedeemResult, MailClaimResult, StorageBackend, UserListFilter,
+    validate_and_apply_mutation, ClaimAllResult, EconomyMutationRequest, EconomyMutationResult,
+    GiftcodeRedeemResult, MailClaimResult, StorageBackend, UserListFilter,
 };
 use async_trait::async_trait;
 use bson::{doc, Document};
@@ -156,7 +157,35 @@ impl MongoStore {
     }
 
     fn audit_logs(&self) -> Collection<AdminAuditLog> {
-        self.db.collection("admin_audit_logs")
+        self.db.collection("audit_logs")
+    }
+
+    fn cards_col(&self) -> Collection<LiveCardRecord> {
+        self.db.collection("cards")
+    }
+
+    fn decks_col(&self) -> Collection<LiveDeckRecord> {
+        self.db.collection("decks")
+    }
+
+    fn moba_heroes_col(&self) -> Collection<LiveHeroRecord> {
+        self.db.collection("moba_heroes")
+    }
+
+    fn shop_items_col(&self) -> Collection<LiveShopItemRecord> {
+        self.db.collection("shop_items")
+    }
+
+    fn matches_col(&self) -> Collection<MatchHistoryRecord> {
+        self.db.collection("matches")
+    }
+
+    fn match_snapshots_col(&self) -> Collection<MatchSnapshotRecord> {
+        self.db.collection("match_snapshots")
+    }
+
+    fn match_replays_col(&self) -> Collection<MatchReplayRecord> {
+        self.db.collection("match_replays")
     }
 
     fn runtime_config_col(&self) -> Collection<StoredRuntimeConfig> {
@@ -303,9 +332,113 @@ impl StorageBackend for MongoStore {
                 IndexModel::builder()
                     .keys(doc! { "rank_mmr": -1, "wins": -1 })
                     .build(),
+                IndexModel::builder()
+                    .keys(doc! { "role": 1, "banned": 1, "created_at": -1 })
+                    .build(),
             ])
             .await
             .map_err(|e| AppError::Internal(format!("Failed creating users indexes: {e}")))?;
+
+        self.cards_col()
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! { "id": 1 })
+                    .options(unique.clone())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "kind": 1, "rarity": 1, "updated_at": -1 })
+                    .build(),
+            ])
+            .await
+            .map_err(|e| AppError::Internal(format!("Failed creating cards indexes: {e}")))?;
+
+        self.decks_col()
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! { "id": 1 })
+                    .options(unique.clone())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "owner_id": 1, "updated_at": -1 })
+                    .build(),
+            ])
+            .await
+            .map_err(|e| AppError::Internal(format!("Failed creating decks indexes: {e}")))?;
+
+        self.moba_heroes_col()
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! { "id": 1 })
+                    .options(unique.clone())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "role": 1, "active": 1 })
+                    .build(),
+            ])
+            .await
+            .map_err(|e| AppError::Internal(format!("Failed creating moba_heroes indexes: {e}")))?;
+
+        self.shop_items_col()
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! { "id": 1 })
+                    .options(unique.clone())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "category": 1, "active": 1, "price": 1 })
+                    .build(),
+            ])
+            .await
+            .map_err(|e| AppError::Internal(format!("Failed creating shop_items indexes: {e}")))?;
+
+        self.matches_col()
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! { "match_id": 1 })
+                    .options(unique.clone())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "player_ids": 1, "ended_at": -1 })
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "mode": 1, "ended_at": -1 })
+                    .build(),
+            ])
+            .await
+            .map_err(|e| AppError::Internal(format!("Failed creating matches indexes: {e}")))?;
+
+        self.match_snapshots_col()
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! { "user_id": 1, "mode": 1 })
+                    .options(unique.clone())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "updated_at": -1 })
+                    .build(),
+            ])
+            .await
+            .map_err(|e| {
+                AppError::Internal(format!("Failed creating match_snapshots indexes: {e}"))
+            })?;
+
+        self.match_replays_col()
+            .create_indexes([
+                IndexModel::builder()
+                    .keys(doc! { "id": 1 })
+                    .options(unique.clone())
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "user_id": 1, "created_at": -1 })
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "mode": 1, "created_at": -1 })
+                    .build(),
+            ])
+            .await
+            .map_err(|e| {
+                AppError::Internal(format!("Failed creating match_replays indexes: {e}"))
+            })?;
 
         self.transactions()
             .create_indexes([
@@ -363,33 +496,45 @@ impl StorageBackend for MongoStore {
             })?;
 
         self.giftcodes()
-            .create_index(
+            .create_indexes([
                 IndexModel::builder()
                     .keys(doc! { "code": 1 })
                     .options(unique.clone())
                     .build(),
-            )
+                IndexModel::builder()
+                    .keys(doc! { "active": 1, "expires_at": 1 })
+                    .build(),
+            ])
             .await
-            .map_err(|e| AppError::Internal(format!("Failed creating giftcodes index: {e}")))?;
+            .map_err(|e| AppError::Internal(format!("Failed creating giftcodes indexes: {e}")))?;
 
         self.giftcode_redemptions()
-            .create_index(
+            .create_indexes([
                 IndexModel::builder()
-                    .keys(doc! { "code": 1, "user_id": 1 })
+                    .keys(doc! { "code": 1, "user_id": 1, "redemption_seq": 1 })
                     .options(unique)
                     .build(),
-            )
+                IndexModel::builder()
+                    .keys(doc! { "code": 1, "redeemed_at": -1 })
+                    .build(),
+            ])
             .await
             .map_err(|e| {
-                AppError::Internal(format!("Failed creating giftcode_redemptions index: {e}"))
+                AppError::Internal(format!("Failed creating giftcode_redemptions indexes: {e}"))
             })?;
 
         self.audit_logs()
-            .create_index(IndexModel::builder().keys(doc! { "created_at": -1 }).build())
+            .create_indexes([
+                IndexModel::builder().keys(doc! { "created_at": -1 }).build(),
+                IndexModel::builder()
+                    .keys(doc! { "actor_id": 1, "created_at": -1 })
+                    .build(),
+                IndexModel::builder()
+                    .keys(doc! { "action": 1, "created_at": -1 })
+                    .build(),
+            ])
             .await
-            .map_err(|e| {
-                AppError::Internal(format!("Failed creating admin_audit_logs index: {e}"))
-            })?;
+            .map_err(|e| AppError::Internal(format!("Failed creating audit_logs indexes: {e}")))?;
 
         Ok(())
     }
@@ -774,6 +919,7 @@ impl StorageBackend for MongoStore {
                     add_items: rewards_applied.items.clone(),
                     remove_items: Vec::new(),
                     set_pity_counter: None,
+                    set_pack_pity: None,
                     add_xp: 0,
                     ref_id: Some(mail_id.to_string()),
                     note: format!("Claimed personal mail: {}", pm.title),
@@ -842,6 +988,7 @@ impl StorageBackend for MongoStore {
                 add_items: rewards_applied.items.clone(),
                 remove_items: Vec::new(),
                 set_pity_counter: None,
+                set_pack_pity: None,
                 add_xp: 0,
                 ref_id: Some(mail_id.to_string()),
                 note: format!("Claimed global mail: {}", gm.title),
@@ -997,11 +1144,34 @@ impl StorageBackend for MongoStore {
             ));
         }
 
-        // First guard unique (code, user_id) redemption
+        let per_user_cap = gc.per_user_limit.max(1);
+        let existing_count = self
+            .giftcode_redemptions()
+            .count_documents(doc! { "code": &norm, "user_id": user_id })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB count redemptions failed: {e}")))?
+            as u32;
+        if existing_count >= per_user_cap {
+            return Err(AppError::conflict(
+                "GIFTCODE_ALREADY_REDEEMED",
+                "You have already reached the redemption limit for this giftcode",
+            ));
+        }
+        let next_seq = existing_count + 1;
+
+        let target_user = self
+            .get_user_by_id(user_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("User not found"))?;
+
+        // First guard unique (code, user_id, redemption_seq) redemption
         let redemption = GiftcodeRedemption {
             id: uuid::Uuid::new_v4().to_string(),
             code: norm.clone(),
             user_id: user_id.to_string(),
+            redemption_seq: next_seq,
+            user_email: target_user.email.clone(),
+            display_name: target_user.display_name.clone(),
             redeemed_at: now,
         };
         self.giftcode_redemptions()
@@ -1034,10 +1204,9 @@ impl StorageBackend for MongoStore {
             .map_err(|e| AppError::Internal(format!("MongoDB giftcode increment failed: {e}")))?;
 
         if incremented.is_none() {
-            // Rollback per-user redemption marker if global cap was exhausted concurrently
             let _ = self
                 .giftcode_redemptions()
-                .delete_one(doc! { "code": &norm, "user_id": user_id })
+                .delete_one(doc! { "id": &redemption.id })
                 .await;
             return Err(AppError::conflict(
                 "GIFTCODE_EXHAUSTED",
@@ -1046,13 +1215,7 @@ impl StorageBackend for MongoStore {
         }
 
         let rewards_applied = gc.rewards.scaled(multiplier);
-        let mut user = self
-            .get_user_by_id(user_id)
-            .await?
-            .ok_or_else(|| AppError::not_found("User not found"))?;
-        apply_rewards_to_user(&mut user, &rewards_applied);
-
-        let idem = format!("giftcode:{norm}:{user_id}");
+        let idem = format!("giftcode:{norm}:{user_id}:{next_seq}");
         let res = self
             .apply_economy_mutation(EconomyMutationRequest {
                 user_id: user_id.to_string(),
@@ -1070,6 +1233,7 @@ impl StorageBackend for MongoStore {
                 add_items: rewards_applied.items.clone(),
                 remove_items: Vec::new(),
                 set_pity_counter: None,
+                set_pack_pity: None,
                 add_xp: 0,
                 ref_id: Some(norm.clone()),
                 note: format!("Redeemed giftcode {norm}"),
@@ -1085,6 +1249,346 @@ impl StorageBackend for MongoStore {
         })
     }
 
+    async fn list_giftcode_redemptions(
+        &self,
+        code: &str,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<GiftcodeRedemption>, u64)> {
+        let norm = code.trim().to_uppercase();
+        let filter = doc! { "code": &norm };
+        let total = self
+            .giftcode_redemptions()
+            .count_documents(filter.clone())
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB count redemptions failed: {e}")))?;
+        let lim = limit.clamp(1, 500);
+        let skip = page.max(1).saturating_sub(1).saturating_mul(lim);
+        let rows: Vec<GiftcodeRedemption> = self
+            .giftcode_redemptions()
+            .find(filter)
+            .sort(doc! { "redeemed_at": -1 })
+            .skip(skip)
+            .limit(lim as i64)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list redemptions failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok((rows, total))
+    }
+
+    async fn list_user_transactions(
+        &self,
+        user_id: &str,
+        limit: u64,
+    ) -> AppResult<Vec<EconomyTransaction>> {
+        let rows: Vec<EconomyTransaction> = self
+            .transactions()
+            .find(doc! { "user_id": user_id })
+            .sort(doc! { "created_at": -1 })
+            .limit(limit.clamp(1, 200) as i64)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list_user_transactions failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok(rows)
+    }
+
+    async fn list_users_in_mmr_range(
+        &self,
+        min_mmr: u32,
+        max_mmr: Option<u32>,
+    ) -> AppResult<Vec<UserRecord>> {
+        let mmr_cond = match max_mmr {
+            Some(mx) => doc! { "$gte": min_mmr as i64, "$lt": mx as i64 },
+            None => doc! { "$gte": min_mmr as i64 },
+        };
+        let rows: Vec<UserRecord> = self
+            .users()
+            .find(doc! { "banned": false, "rank_mmr": mmr_cond })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list_users_in_mmr_range failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok(rows)
+    }
+
+    async fn save_match_snapshot(
+        &self,
+        snapshot: MatchSnapshotRecord,
+    ) -> AppResult<MatchSnapshotRecord> {
+        self.match_snapshots_col()
+            .replace_one(
+                doc! { "user_id": &snapshot.user_id, "mode": &snapshot.mode },
+                &snapshot,
+            )
+            .upsert(true)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB save_match_snapshot failed: {e}")))?;
+        Ok(snapshot)
+    }
+
+    async fn get_match_snapshot(
+        &self,
+        user_id: &str,
+        mode: Option<&str>,
+    ) -> AppResult<Option<MatchSnapshotRecord>> {
+        if let Some(m) = mode {
+            return self
+                .match_snapshots_col()
+                .find_one(doc! { "user_id": user_id, "mode": m })
+                .await
+                .map_err(|e| AppError::Internal(format!("MongoDB get_match_snapshot failed: {e}")));
+        }
+        let rows: Vec<MatchSnapshotRecord> = self
+            .match_snapshots_col()
+            .find(doc! { "user_id": user_id })
+            .sort(doc! { "updated_at": -1 })
+            .limit(1)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB get_match_snapshot failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok(rows.into_iter().next())
+    }
+
+    async fn delete_match_snapshot(&self, user_id: &str, mode: Option<&str>) -> AppResult<u64> {
+        let filter = match mode {
+            Some(m) => doc! { "user_id": user_id, "mode": m },
+            None => doc! { "user_id": user_id },
+        };
+        let res = self
+            .match_snapshots_col()
+            .delete_many(filter)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB delete_match_snapshot failed: {e}")))?;
+        Ok(res.deleted_count)
+    }
+
+    async fn save_match_replay(
+        &self,
+        replay: MatchReplayRecord,
+    ) -> AppResult<MatchReplayRecord> {
+        self.match_replays_col()
+            .replace_one(doc! { "id": &replay.id }, &replay)
+            .upsert(true)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB save_match_replay failed: {e}")))?;
+        Ok(replay)
+    }
+
+    async fn list_match_replays(
+        &self,
+        user_id: Option<&str>,
+        mode: Option<&str>,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<MatchReplayRecord>, u64)> {
+        let mut filter = Document::new();
+        if let Some(uid) = user_id {
+            filter.insert("user_id", uid);
+        }
+        if let Some(m) = mode {
+            filter.insert("mode", m);
+        }
+        let total = self
+            .match_replays_col()
+            .count_documents(filter.clone())
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB count replays failed: {e}")))?;
+        let lim = limit.clamp(1, 100);
+        let skip = page.max(1).saturating_sub(1).saturating_mul(lim);
+        let rows: Vec<MatchReplayRecord> = self
+            .match_replays_col()
+            .find(filter)
+            .sort(doc! { "created_at": -1 })
+            .skip(skip)
+            .limit(lim as i64)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list replays failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok((rows, total))
+    }
+
+    async fn get_match_replay(&self, replay_id: &str) -> AppResult<Option<MatchReplayRecord>> {
+        self.match_replays_col()
+            .find_one(doc! { "id": replay_id })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB get_match_replay failed: {e}")))
+    }
+
+    async fn delete_match_replay(&self, replay_id: &str, user_id: &str) -> AppResult<bool> {
+        let Some(existing) = self.get_match_replay(replay_id).await? else {
+            return Ok(false);
+        };
+        if existing.user_id != user_id {
+            return Err(AppError::forbidden("Cannot delete another player's replay"));
+        }
+        let res = self
+            .match_replays_col()
+            .delete_one(doc! { "id": replay_id })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB delete_match_replay failed: {e}")))?;
+        Ok(res.deleted_count > 0)
+    }
+
+    async fn record_match_history(&self, record: MatchHistoryRecord) -> AppResult<()> {
+        self.matches_col()
+            .replace_one(doc! { "match_id": &record.match_id }, &record)
+            .upsert(true)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB record_match_history failed: {e}")))?;
+        Ok(())
+    }
+
+    async fn list_match_history(
+        &self,
+        user_id: &str,
+        limit: u64,
+    ) -> AppResult<Vec<MatchHistoryRecord>> {
+        let rows: Vec<MatchHistoryRecord> = self
+            .matches_col()
+            .find(doc! { "player_ids": user_id })
+            .sort(doc! { "ended_at": -1 })
+            .limit(limit.clamp(1, 100) as i64)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list_match_history failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok(rows)
+    }
+
+    async fn list_live_cards(&self) -> AppResult<Vec<LiveCardRecord>> {
+        let rows: Vec<LiveCardRecord> = self
+            .cards_col()
+            .find(doc! {})
+            .sort(doc! { "id": 1 })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list_live_cards failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok(rows)
+    }
+
+    async fn upsert_live_card(&self, card: LiveCardRecord) -> AppResult<LiveCardRecord> {
+        self.cards_col()
+            .replace_one(doc! { "id": &card.id }, &card)
+            .upsert(true)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB upsert_live_card failed: {e}")))?;
+        Ok(card)
+    }
+
+    async fn delete_live_card(&self, card_id: &str) -> AppResult<bool> {
+        let res = self
+            .cards_col()
+            .delete_one(doc! { "id": card_id })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB delete_live_card failed: {e}")))?;
+        Ok(res.deleted_count > 0)
+    }
+
+    async fn list_live_decks(&self) -> AppResult<Vec<LiveDeckRecord>> {
+        let rows: Vec<LiveDeckRecord> = self
+            .decks_col()
+            .find(doc! {})
+            .sort(doc! { "id": 1 })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list_live_decks failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok(rows)
+    }
+
+    async fn upsert_live_deck(&self, deck: LiveDeckRecord) -> AppResult<LiveDeckRecord> {
+        self.decks_col()
+            .replace_one(doc! { "id": &deck.id }, &deck)
+            .upsert(true)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB upsert_live_deck failed: {e}")))?;
+        Ok(deck)
+    }
+
+    async fn delete_live_deck(&self, deck_id: &str) -> AppResult<bool> {
+        let res = self
+            .decks_col()
+            .delete_one(doc! { "id": deck_id })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB delete_live_deck failed: {e}")))?;
+        Ok(res.deleted_count > 0)
+    }
+
+    async fn list_live_heroes(&self) -> AppResult<Vec<LiveHeroRecord>> {
+        let rows: Vec<LiveHeroRecord> = self
+            .moba_heroes_col()
+            .find(doc! {})
+            .sort(doc! { "id": 1 })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list_live_heroes failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok(rows)
+    }
+
+    async fn upsert_live_hero(&self, hero: LiveHeroRecord) -> AppResult<LiveHeroRecord> {
+        self.moba_heroes_col()
+            .replace_one(doc! { "id": &hero.id }, &hero)
+            .upsert(true)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB upsert_live_hero failed: {e}")))?;
+        Ok(hero)
+    }
+
+    async fn delete_live_hero(&self, hero_id: &str) -> AppResult<bool> {
+        let res = self
+            .moba_heroes_col()
+            .delete_one(doc! { "id": hero_id })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB delete_live_hero failed: {e}")))?;
+        Ok(res.deleted_count > 0)
+    }
+
+    async fn list_live_shop_items(&self) -> AppResult<Vec<LiveShopItemRecord>> {
+        let rows: Vec<LiveShopItemRecord> = self
+            .shop_items_col()
+            .find(doc! {})
+            .sort(doc! { "id": 1 })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB list_live_shop_items failed: {e}")))?
+            .try_collect()
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB cursor error: {e}")))?;
+        Ok(rows)
+    }
+
+    async fn upsert_live_shop_item(&self, item: LiveShopItemRecord) -> AppResult<LiveShopItemRecord> {
+        self.shop_items_col()
+            .replace_one(doc! { "id": &item.id }, &item)
+            .upsert(true)
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB upsert_live_shop_item failed: {e}")))?;
+        Ok(item)
+    }
+
+    async fn delete_live_shop_item(&self, item_id: &str) -> AppResult<bool> {
+        let res = self
+            .shop_items_col()
+            .delete_one(doc! { "id": item_id })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB delete_live_shop_item failed: {e}")))?;
+        Ok(res.deleted_count > 0)
+    }
+
     async fn append_audit_log(&self, log: AdminAuditLog) -> AppResult<()> {
         self.audit_logs()
             .insert_one(log)
@@ -1094,16 +1598,40 @@ impl StorageBackend for MongoStore {
     }
 
     async fn list_audit_logs(&self, page: u64, limit: u64) -> AppResult<(Vec<AdminAuditLog>, u64)> {
+        self.list_audit_logs_filtered(None, None, page, limit).await
+    }
+
+    async fn list_audit_logs_filtered(
+        &self,
+        action_filter: Option<&str>,
+        actor_filter: Option<&str>,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<AdminAuditLog>, u64)> {
+        let mut query = Document::new();
+        if let Some(a) = action_filter.map(str::trim).filter(|s| !s.is_empty()) {
+            query.insert("action", doc! { "$regex": regex_escape(a), "$options": "i" });
+        }
+        if let Some(actor) = actor_filter.map(str::trim).filter(|s| !s.is_empty()) {
+            let esc = regex_escape(actor);
+            query.insert(
+                "$or",
+                vec![
+                    doc! { "actor_email": { "$regex": &esc, "$options": "i" } },
+                    doc! { "actor_id": { "$regex": &esc, "$options": "i" } },
+                ],
+            );
+        }
         let total = self
             .audit_logs()
-            .count_documents(doc! {})
+            .count_documents(query.clone())
             .await
             .map_err(|e| AppError::Internal(format!("MongoDB count audit_logs failed: {e}")))?;
         let lim = limit.clamp(1, 200);
         let skip = page.max(1).saturating_sub(1).saturating_mul(lim);
         let rows: Vec<AdminAuditLog> = self
             .audit_logs()
-            .find(doc! {})
+            .find(query)
             .sort(doc! { "created_at": -1 })
             .skip(skip)
             .limit(lim as i64)

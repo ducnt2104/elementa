@@ -3,8 +3,10 @@ use crate::cache::AppCache;
 use crate::config::ServerConfig;
 use crate::error::AppResult;
 use crate::models::{
-    AdminAuditLog, EconomyStats, GiftcodeRecord, GlobalMail, InboxItemView, PersonalMail,
-    ServerRuntimeConfig, UserRecord,
+    AdminAuditLog, EconomyStats, EconomyTransaction, GiftcodeRecord, GiftcodeRedemption,
+    GlobalMail, InboxItemView, LiveCardRecord, LiveDeckRecord, LiveHeroRecord, LiveShopItemRecord,
+    MatchHistoryRecord, MatchReplayRecord, MatchSnapshotRecord, PersonalMail, ServerRuntimeConfig,
+    UserRecord,
 };
 use crate::storage::memory::MemoryStore;
 use crate::storage::mongo::{diagnose_mongo_error, MongoStore};
@@ -318,12 +320,157 @@ impl StorageBackend for SwitchableStore {
             .await
     }
 
+    async fn list_giftcode_redemptions(
+        &self,
+        code: &str,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<GiftcodeRedemption>, u64)> {
+        self.active()
+            .list_giftcode_redemptions(code, page, limit)
+            .await
+    }
+
+    async fn list_user_transactions(
+        &self,
+        user_id: &str,
+        limit: u64,
+    ) -> AppResult<Vec<EconomyTransaction>> {
+        self.active().list_user_transactions(user_id, limit).await
+    }
+
+    async fn list_users_in_mmr_range(
+        &self,
+        min_mmr: u32,
+        max_mmr: Option<u32>,
+    ) -> AppResult<Vec<UserRecord>> {
+        self.active().list_users_in_mmr_range(min_mmr, max_mmr).await
+    }
+
+    async fn save_match_snapshot(
+        &self,
+        snapshot: MatchSnapshotRecord,
+    ) -> AppResult<MatchSnapshotRecord> {
+        self.active().save_match_snapshot(snapshot).await
+    }
+
+    async fn get_match_snapshot(
+        &self,
+        user_id: &str,
+        mode: Option<&str>,
+    ) -> AppResult<Option<MatchSnapshotRecord>> {
+        self.active().get_match_snapshot(user_id, mode).await
+    }
+
+    async fn delete_match_snapshot(&self, user_id: &str, mode: Option<&str>) -> AppResult<u64> {
+        self.active().delete_match_snapshot(user_id, mode).await
+    }
+
+    async fn save_match_replay(
+        &self,
+        replay: MatchReplayRecord,
+    ) -> AppResult<MatchReplayRecord> {
+        self.active().save_match_replay(replay).await
+    }
+
+    async fn list_match_replays(
+        &self,
+        user_id: Option<&str>,
+        mode: Option<&str>,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<MatchReplayRecord>, u64)> {
+        self.active()
+            .list_match_replays(user_id, mode, page, limit)
+            .await
+    }
+
+    async fn get_match_replay(&self, replay_id: &str) -> AppResult<Option<MatchReplayRecord>> {
+        self.active().get_match_replay(replay_id).await
+    }
+
+    async fn delete_match_replay(&self, replay_id: &str, user_id: &str) -> AppResult<bool> {
+        self.active().delete_match_replay(replay_id, user_id).await
+    }
+
+    async fn record_match_history(&self, record: MatchHistoryRecord) -> AppResult<()> {
+        self.active().record_match_history(record).await
+    }
+
+    async fn list_match_history(
+        &self,
+        user_id: &str,
+        limit: u64,
+    ) -> AppResult<Vec<MatchHistoryRecord>> {
+        self.active().list_match_history(user_id, limit).await
+    }
+
+    async fn list_live_cards(&self) -> AppResult<Vec<LiveCardRecord>> {
+        self.active().list_live_cards().await
+    }
+
+    async fn upsert_live_card(&self, card: LiveCardRecord) -> AppResult<LiveCardRecord> {
+        self.active().upsert_live_card(card).await
+    }
+
+    async fn delete_live_card(&self, card_id: &str) -> AppResult<bool> {
+        self.active().delete_live_card(card_id).await
+    }
+
+    async fn list_live_decks(&self) -> AppResult<Vec<LiveDeckRecord>> {
+        self.active().list_live_decks().await
+    }
+
+    async fn upsert_live_deck(&self, deck: LiveDeckRecord) -> AppResult<LiveDeckRecord> {
+        self.active().upsert_live_deck(deck).await
+    }
+
+    async fn delete_live_deck(&self, deck_id: &str) -> AppResult<bool> {
+        self.active().delete_live_deck(deck_id).await
+    }
+
+    async fn list_live_heroes(&self) -> AppResult<Vec<LiveHeroRecord>> {
+        self.active().list_live_heroes().await
+    }
+
+    async fn upsert_live_hero(&self, hero: LiveHeroRecord) -> AppResult<LiveHeroRecord> {
+        self.active().upsert_live_hero(hero).await
+    }
+
+    async fn delete_live_hero(&self, hero_id: &str) -> AppResult<bool> {
+        self.active().delete_live_hero(hero_id).await
+    }
+
+    async fn list_live_shop_items(&self) -> AppResult<Vec<LiveShopItemRecord>> {
+        self.active().list_live_shop_items().await
+    }
+
+    async fn upsert_live_shop_item(&self, item: LiveShopItemRecord) -> AppResult<LiveShopItemRecord> {
+        self.active().upsert_live_shop_item(item).await
+    }
+
+    async fn delete_live_shop_item(&self, item_id: &str) -> AppResult<bool> {
+        self.active().delete_live_shop_item(item_id).await
+    }
+
     async fn append_audit_log(&self, log: AdminAuditLog) -> AppResult<()> {
         self.active().append_audit_log(log).await
     }
 
     async fn list_audit_logs(&self, page: u64, limit: u64) -> AppResult<(Vec<AdminAuditLog>, u64)> {
         self.active().list_audit_logs(page, limit).await
+    }
+
+    async fn list_audit_logs_filtered(
+        &self,
+        action_filter: Option<&str>,
+        actor_filter: Option<&str>,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<AdminAuditLog>, u64)> {
+        self.active()
+            .list_audit_logs_filtered(action_filter, actor_filter, page, limit)
+            .await
     }
 
     async fn get_runtime_config(&self) -> AppResult<ServerRuntimeConfig> {
@@ -436,6 +583,114 @@ mod tests {
                 .redeem_giftcode_atomic(user_id, code, multiplier)
                 .await
         }
+        async fn list_giftcode_redemptions(
+            &self,
+            code: &str,
+            page: u64,
+            limit: u64,
+        ) -> AppResult<(Vec<GiftcodeRedemption>, u64)> {
+            self.0.list_giftcode_redemptions(code, page, limit).await
+        }
+        async fn list_user_transactions(
+            &self,
+            user_id: &str,
+            limit: u64,
+        ) -> AppResult<Vec<EconomyTransaction>> {
+            self.0.list_user_transactions(user_id, limit).await
+        }
+        async fn list_users_in_mmr_range(
+            &self,
+            min_mmr: u32,
+            max_mmr: Option<u32>,
+        ) -> AppResult<Vec<UserRecord>> {
+            self.0.list_users_in_mmr_range(min_mmr, max_mmr).await
+        }
+        async fn save_match_snapshot(
+            &self,
+            snapshot: MatchSnapshotRecord,
+        ) -> AppResult<MatchSnapshotRecord> {
+            self.0.save_match_snapshot(snapshot).await
+        }
+        async fn get_match_snapshot(
+            &self,
+            user_id: &str,
+            mode: Option<&str>,
+        ) -> AppResult<Option<MatchSnapshotRecord>> {
+            self.0.get_match_snapshot(user_id, mode).await
+        }
+        async fn delete_match_snapshot(&self, user_id: &str, mode: Option<&str>) -> AppResult<u64> {
+            self.0.delete_match_snapshot(user_id, mode).await
+        }
+        async fn save_match_replay(
+            &self,
+            replay: MatchReplayRecord,
+        ) -> AppResult<MatchReplayRecord> {
+            self.0.save_match_replay(replay).await
+        }
+        async fn list_match_replays(
+            &self,
+            user_id: Option<&str>,
+            mode: Option<&str>,
+            page: u64,
+            limit: u64,
+        ) -> AppResult<(Vec<MatchReplayRecord>, u64)> {
+            self.0.list_match_replays(user_id, mode, page, limit).await
+        }
+        async fn get_match_replay(&self, replay_id: &str) -> AppResult<Option<MatchReplayRecord>> {
+            self.0.get_match_replay(replay_id).await
+        }
+        async fn delete_match_replay(&self, replay_id: &str, user_id: &str) -> AppResult<bool> {
+            self.0.delete_match_replay(replay_id, user_id).await
+        }
+        async fn record_match_history(&self, record: MatchHistoryRecord) -> AppResult<()> {
+            self.0.record_match_history(record).await
+        }
+        async fn list_match_history(
+            &self,
+            user_id: &str,
+            limit: u64,
+        ) -> AppResult<Vec<MatchHistoryRecord>> {
+            self.0.list_match_history(user_id, limit).await
+        }
+        async fn list_live_cards(&self) -> AppResult<Vec<LiveCardRecord>> {
+            self.0.list_live_cards().await
+        }
+        async fn upsert_live_card(&self, card: LiveCardRecord) -> AppResult<LiveCardRecord> {
+            self.0.upsert_live_card(card).await
+        }
+        async fn delete_live_card(&self, card_id: &str) -> AppResult<bool> {
+            self.0.delete_live_card(card_id).await
+        }
+        async fn list_live_decks(&self) -> AppResult<Vec<LiveDeckRecord>> {
+            self.0.list_live_decks().await
+        }
+        async fn upsert_live_deck(&self, deck: LiveDeckRecord) -> AppResult<LiveDeckRecord> {
+            self.0.upsert_live_deck(deck).await
+        }
+        async fn delete_live_deck(&self, deck_id: &str) -> AppResult<bool> {
+            self.0.delete_live_deck(deck_id).await
+        }
+        async fn list_live_heroes(&self) -> AppResult<Vec<LiveHeroRecord>> {
+            self.0.list_live_heroes().await
+        }
+        async fn upsert_live_hero(&self, hero: LiveHeroRecord) -> AppResult<LiveHeroRecord> {
+            self.0.upsert_live_hero(hero).await
+        }
+        async fn delete_live_hero(&self, hero_id: &str) -> AppResult<bool> {
+            self.0.delete_live_hero(hero_id).await
+        }
+        async fn list_live_shop_items(&self) -> AppResult<Vec<LiveShopItemRecord>> {
+            self.0.list_live_shop_items().await
+        }
+        async fn upsert_live_shop_item(
+            &self,
+            item: LiveShopItemRecord,
+        ) -> AppResult<LiveShopItemRecord> {
+            self.0.upsert_live_shop_item(item).await
+        }
+        async fn delete_live_shop_item(&self, item_id: &str) -> AppResult<bool> {
+            self.0.delete_live_shop_item(item_id).await
+        }
         async fn append_audit_log(&self, log: AdminAuditLog) -> AppResult<()> {
             self.0.append_audit_log(log).await
         }
@@ -445,6 +700,17 @@ mod tests {
             limit: u64,
         ) -> AppResult<(Vec<AdminAuditLog>, u64)> {
             self.0.list_audit_logs(page, limit).await
+        }
+        async fn list_audit_logs_filtered(
+            &self,
+            action_filter: Option<&str>,
+            actor_filter: Option<&str>,
+            page: u64,
+            limit: u64,
+        ) -> AppResult<(Vec<AdminAuditLog>, u64)> {
+            self.0
+                .list_audit_logs_filtered(action_filter, actor_filter, page, limit)
+                .await
         }
         async fn get_runtime_config(&self) -> AppResult<ServerRuntimeConfig> {
             self.0.get_runtime_config().await

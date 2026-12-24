@@ -1,10 +1,11 @@
 use crate::auth::authenticate_token;
-use crate::models::UserRecord;
+use crate::models::{BroadcastBanner, UserRecord};
 use crate::state::AppState;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::response::IntoResponse;
 use chrono::Utc;
+use elementa_core::ai::AiDifficulty;
 use elementa_core::cards::preset_decks;
 use elementa_core::duel::{duel_starter_decks, DuelAction, DuelMode, DuelState};
 use elementa_core::tcg::{TcgAction, TcgMatchState, TcgMode, STANDARD_DECK_SIZE};
@@ -33,6 +34,9 @@ pub enum WsClientMsg {
         mode: Option<String>,
         deck_card_ids: Option<Vec<String>>,
         extra_deck_card_ids: Option<Vec<String>>,
+        auto_bot_fill: Option<bool>,
+        bot_timeout_secs: Option<u64>,
+        ai_difficulty: Option<String>,
     },
     QueueLeave,
     CreateRoom {
@@ -100,6 +104,7 @@ struct QueueEntry {
     mode: String,
     deck: Vec<String>,
     extra_deck: Option<Vec<String>>,
+    queue_ticket: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -256,6 +261,141 @@ impl WsHub {
         }
     }
 
+    /// Push a global Broadcast Banner event over WebSocket to all connected clients.
+    pub async fn broadcast_banner(&self, banner: &BroadcastBanner) {
+        let payload = serde_json::json!({
+            "type": "broadcast_banner",
+            "id": banner.id,
+            "message": banner.message,
+            "severity": banner.severity,
+            "created_by": banner.created_by,
+            "created_at": banner.created_at,
+            "expires_at": banner.expires_at,
+        });
+        self.broadcast_all(&payload).await;
+    }
+
+    /// Notify all connected clients that the active Broadcast Banner was cleared.
+    pub async fn clear_broadcast_banner(&self) {
+        let payload = serde_json::json!({
+            "type": "broadcast_banner",
+            "cleared": true,
+            "message": "",
+            "severity": "info",
+            "timestamp": Utc::now().to_rfc3339(),
+        });
+        self.broadcast_all(&payload).await;
+    }
+
+    /// Create a 6-character Friend Custom Room from REST (shared live with WS Hub).
+    pub async fn create_room_rest(
+        &self,
+        user: &UserRecord,
+        game_mode: &str,
+        _room_name: Option<String>,
+        deck_card_ids: Option<Vec<String>>,
+    ) -> String {
+        let room_code = generate_room_code();
+        let room = CustomRoom {
+            game_mode: game_mode.to_string(),
+            host_user_id: user.id.clone(),
+            custom_mode: true,
+            duel_mode: DuelMode::Standard,
+            auto_skip_empty_phases: true,
+            seed: None,
+            members: vec![RoomMember {
+                user_id: user.id.clone(),
+                display_name: user.display_name.clone(),
+                rank_mmr: user.rank_mmr,
+                deck: deck_card_ids,
+                extra_deck: None,
+            }],
+            started_match_id: None,
+        };
+        self.inner.write().await.rooms.insert(room_code.clone(), room);
+        room_code
+    }
+
+    /// Join an existing 6-character Friend Custom Room from REST and notify WS room members.
+    pub async fn join_room_rest(
+        &self,
+        user: &UserRecord,
+        room_code: &str,
+        deck_card_ids: Option<Vec<String>>,
+    ) -> Result<serde_json::Value, String> {
+        let code = room_code.trim().to_uppercase();
+        let (gm, host_id, members_summary, member_ids) = {
+            let mut hub = self.inner.write().await;
+            let room = hub
+                .rooms
+                .get_mut(&code)
+                .ok_or_else(|| "Room not found".to_string())?;
+            let max_players = if room.game_mode == "moba" { 10 } else { 2 };
+            if !room.members.iter().any(|m| m.user_id == user.id) {
+                if room.members.len() >= max_players {
+                    return Err("Room is full".to_string());
+                }
+                room.members.push(RoomMember {
+                    user_id: user.id.clone(),
+                    display_name: user.display_name.clone(),
+                    rank_mmr: user.rank_mmr,
+                    deck: deck_card_ids,
+                    extra_deck: None,
+                });
+            }
+            let summary: Vec<serde_json::Value> = room
+                .members
+                .iter()
+                .map(|m| {
+                    serde_json::json!({
+                        "user_id": m.user_id,
+                        "display_name": m.display_name,
+                        "rank_mmr": m.rank_mmr,
+                    })
+                })
+                .collect();
+            let ids: Vec<String> = room.members.iter().map(|m| m.user_id.clone()).collect();
+            (room.game_mode.clone(), room.host_user_id.clone(), summary, ids)
+        };
+
+        let ws_payload = serde_json::json!({
+            "type": "room_joined",
+            "room_code": code,
+            "game_mode": gm,
+            "user_id": user.id,
+            "display_name": user.display_name,
+            "members": member_ids,
+        });
+        for mid in &member_ids {
+            self.send_to_user(mid, &ws_payload).await;
+        }
+
+        Ok(serde_json::json!({
+            "room_code": code,
+            "game_mode": gm,
+            "host_user_id": host_id,
+            "members": members_summary,
+        }))
+    }
+
+    /// Inspect an active 6-character Custom Room.
+    pub async fn get_room_info(&self, room_code: &str) -> Option<serde_json::Value> {
+        let code = room_code.trim().to_uppercase();
+        let hub = self.inner.read().await;
+        let room = hub.rooms.get(&code)?;
+        Some(serde_json::json!({
+            "room_code": code,
+            "game_mode": room.game_mode,
+            "host_user_id": room.host_user_id,
+            "started_match_id": room.started_match_id,
+            "members": room.members.iter().map(|m| serde_json::json!({
+                "user_id": m.user_id,
+                "display_name": m.display_name,
+                "rank_mmr": m.rank_mmr,
+            })).collect::<Vec<_>>(),
+        }))
+    }
+
     fn alloc_conn_id(&self) -> u64 {
         self.next_conn_id.fetch_add(1, Ordering::Relaxed)
     }
@@ -306,11 +446,13 @@ async fn handle_ws_connection(socket: WebSocket, state: AppState, query_token: O
     while let Some(Ok(frame)) = ws_receiver.next().await {
         match frame {
             Message::Text(text) => {
+                let started = Instant::now();
                 let parsed: Result<WsClientMsg, _> = serde_json::from_str(&text);
                 let msg = match parsed {
                     Ok(m) => m,
                     Err(e) => {
                         send_error(&tx, "INVALID_FRAME", &format!("Malformed WS JSON: {e}"));
+                        state.metrics.record_ws_latency(started.elapsed());
                         continue;
                     }
                 };
@@ -344,11 +486,13 @@ async fn handle_ws_connection(socket: WebSocket, state: AppState, query_token: O
                                 "UNAUTHENTICATED",
                                 "Authenticate first via ?token= or {\"type\":\"auth\",\"token\":...}",
                             );
+                            state.metrics.record_ws_latency(started.elapsed());
                             continue;
                         };
                         handle_authed_message(&state, user, &tx, other).await;
                     }
                 }
+                state.metrics.record_ws_latency(started.elapsed());
             }
             Message::Close(_) => break,
             Message::Ping(_) | Message::Pong(_) | Message::Binary(_) => {}
@@ -459,6 +603,24 @@ async fn register_connection_and_restore(
         "active_match_id": active_match_id,
     });
     let _ = tx.send(auth_ok.to_string());
+
+    // Push any active unexpired Global Broadcast Banner immediately upon connect
+    if let Ok(cfg) = state.get_runtime_config().await {
+        if let Some(banner) = cfg.active_broadcast {
+            if banner.expires_at.is_none_or(|exp| exp > Utc::now()) {
+                let b_payload = serde_json::json!({
+                    "type": "broadcast_banner",
+                    "id": banner.id,
+                    "message": banner.message,
+                    "severity": banner.severity,
+                    "created_by": banner.created_by,
+                    "created_at": banner.created_at,
+                    "expires_at": banner.expires_at,
+                });
+                let _ = tx.send(b_payload.to_string());
+            }
+        }
+    }
 
     if let Some(restored) = active_restore {
         match restored {
@@ -677,6 +839,9 @@ async fn handle_authed_message(
             mode,
             deck_card_ids,
             extra_deck_card_ids,
+            auto_bot_fill,
+            bot_timeout_secs,
+            ai_difficulty,
         } => {
             let mode_str = mode.unwrap_or_else(|| "ranked".to_string());
             let deck = if mode_str == "duel" || mode_str == "duel_speed" {
@@ -684,6 +849,7 @@ async fn handle_authed_message(
             } else {
                 resolve_player_deck(user, deck_card_ids)
             };
+            let ticket = state.ws_hub.alloc_match_num();
             let mut paired: Option<(QueueEntry, QueueEntry)> = None;
 
             {
@@ -704,8 +870,9 @@ async fn handle_authed_message(
                     display_name: user.display_name.clone(),
                     rank_mmr: user.rank_mmr,
                     mode: mode_str.clone(),
-                    deck,
-                    extra_deck: extra_deck_card_ids,
+                    deck: deck.clone(),
+                    extra_deck: extra_deck_card_ids.clone(),
+                    queue_ticket: ticket,
                 };
 
                 if let Some(idx) = best_idx {
@@ -761,14 +928,76 @@ async fn handle_authed_message(
                     .await;
                 }
             } else {
+                let enable_bot_fill = auto_bot_fill.unwrap_or(false);
+                let timeout_secs = bot_timeout_secs.unwrap_or(15).clamp(1, 60);
                 let _ = tx.send(
                     serde_json::json!({
                         "type": "queue_joined",
                         "mode": mode_str,
                         "rank_mmr": user.rank_mmr,
+                        "auto_bot_fill": enable_bot_fill,
+                        "bot_timeout_secs": if enable_bot_fill { Some(timeout_secs) } else { None },
                     })
                     .to_string(),
                 );
+
+                // Configurable Auto-Bot Fill fallback when human queue stays unmatched
+                if enable_bot_fill {
+                    let state_clone = state.clone();
+                    let uid = user.id.clone();
+                    let uname = user.display_name.clone();
+                    let ummr = user.rank_mmr;
+                    let qmode = mode_str.clone();
+                    let diff = AiDifficulty::parse_str(
+                        ai_difficulty.as_deref().unwrap_or("medium"),
+                    )
+                    .unwrap_or(AiDifficulty::Chemist);
+
+                    tokio::spawn(async move {
+                        tokio::time::sleep(Duration::from_secs(timeout_secs)).await;
+                        let still_waiting = {
+                            let mut hub = state_clone.ws_hub.inner.write().await;
+                            if let Some(pos) = hub
+                                .queue
+                                .iter()
+                                .position(|q| q.user_id == uid && q.queue_ticket == ticket)
+                            {
+                                hub.queue.remove(pos);
+                                true
+                            } else {
+                                false
+                            }
+                        };
+                        if !still_waiting {
+                            return;
+                        }
+
+                        let seed: u64 = rand::random();
+                        let match_id = format!("bot_{}_{}", qmode, uuid::Uuid::new_v4().simple());
+                        let bot_name = match diff {
+                            AiDifficulty::Novice => "Bot Tân Thủ (Dễ)",
+                            AiDifficulty::Chemist => "Bot Hóa Sĩ (Trung bình)",
+                            AiDifficulty::Professor => "Bot Giáo Sư (Khó)",
+                            AiDifficulty::Master => "Bot Viện Sĩ (Cao thủ)",
+                        };
+                        let payload = serde_json::json!({
+                            "type": "bot_match_found",
+                            "match_id": match_id,
+                            "mode": qmode,
+                            "is_bot_match": true,
+                            "ai_difficulty": diff,
+                            "ai_level": diff.level(),
+                            "bot_name": bot_name,
+                            "seed": seed,
+                            "player": {
+                                "user_id": uid,
+                                "display_name": uname,
+                                "rank_mmr": ummr,
+                            },
+                        });
+                        state_clone.ws_hub.send_to_user(&uid, &payload).await;
+                    });
+                }
             }
         }
         WsClientMsg::QueueLeave => {

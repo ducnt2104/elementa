@@ -18,16 +18,19 @@ import {
   Atom,
   TrendingUp,
   History,
-  Gift
+  Gift,
+  Film
 } from 'lucide-react';
 
 interface RankedDashboardSectionProps {
   onStartRankedDuel: () => void;
+  onOpenReplay?: () => void;
   onRewardClaimed?: (xp: number, shards: number) => void;
 }
 
 export const RankedDashboardSection: React.FC<RankedDashboardSectionProps> = ({
   onStartRankedDuel,
+  onOpenReplay,
   onRewardClaimed
 }) => {
   const [profile, setProfile] = useState<RankedProfile>(() => rankedEngine.getProfile());
@@ -104,14 +107,31 @@ export const RankedDashboardSection: React.FC<RankedDashboardSectionProps> = ({
               </div>
             </div>
 
-            <button
-              onClick={() => setShowHistoryModal(true)}
-              className="p-1.5 rounded-lg bg-black/40 hover:bg-black/60 text-slate-300 hover:text-white border border-white/10 transition-all text-xs flex items-center gap-1"
-              title="Xem lịch sử đấu"
-            >
-              <History className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Lịch Sử</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              {onOpenReplay && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playUiClick();
+                    onOpenReplay();
+                  }}
+                  className="p-1.5 rounded-lg bg-black/40 hover:bg-black/60 text-cyan-300 hover:text-white border border-cyan-400/25 transition-all text-xs flex items-center gap-1"
+                  title="Xem lại trận đấu"
+                >
+                  <Film className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Replay</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setShowHistoryModal(true)}
+                className="p-1.5 rounded-lg bg-black/40 hover:bg-black/60 text-slate-300 hover:text-white border border-white/10 transition-all text-xs flex items-center gap-1"
+                title="Xem lịch sử đấu"
+              >
+                <History className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Lịch Sử</span>
+              </button>
+            </div>
           </div>
 
           {/* MMR Progress to next tier */}

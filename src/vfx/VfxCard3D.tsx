@@ -1,4 +1,4 @@
-// AAA 3D-Tilt Holographic Card Wrapper for ELEMENTA v4.0 / v4.5
+// AAA 3D-Tilt Holographic Card Wrapper for ELEMENTA
 // Supports mouse pointer, touch, optional gyro tilt, dynamic specular glare,
 // rarity-tiered animated foil/rainbow/fire-lightning borders, and Smart Legal Action Glow.
 

@@ -7,6 +7,11 @@ import { PlayerProfile } from '../../domain/types';
 import { HEROES_CATALOG } from '../../game/data/heroesData';
 import { sound } from '../../audio/soundEngine';
 import {
+  claimHeroMasteryMilestone,
+  evaluateCrossModeSynergy,
+  getSynergyUnlockedHeroes,
+} from '../../domain/crossModeSynergy';
+import {
   Flame,
   ShoppingBag,
   Users,
@@ -59,8 +64,11 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
 }) => {
   const [showModesModal, setShowModesModal] = useState<boolean>(false);
   const [activeRosterFilter, setActiveRosterFilter] = useState<'ALL' | 'OWNED' | 'LOCKED'>('ALL');
+  const [synergyTick, setSynergyTick] = useState<number>(0);
+  const [synergyClaimNotice, setSynergyClaimNotice] = useState<string | null>(null);
 
-  const unlockedHeroes = profile.unlockedHeroes || ['hero_na_brawler', 'hero_fe_warden', 'hero_h_scout'];
+  const unlockedHeroes = getSynergyUnlockedHeroes(profile);
+  const synergy = React.useMemo(() => evaluateCrossModeSynergy(profile), [profile, synergyTick]);
   const totalHeroes = HEROES_CATALOG.length;
   const mobaBotRank = profile.mobaBotRank || { tier: 'BRONZE', division: 4, mmr: 100, wins: 0, losses: 0 };
   const mobaPvpRank = profile.mobaPvpRank || { tier: 'BRONZE', division: 4, mmr: 100, wins: 0, losses: 0 };
@@ -110,6 +118,71 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
             <span className="text-amber-400">MOBA Bot Rank:</span>
             <span className="text-ivory font-bold">{mobaBotRank.tier} {mobaBotRank.division} ({mobaBotRank.mmr} MMR)</span>
           </div>
+        </div>
+      </div>
+
+      {/* Cross-Mode Synergy Panel: TCG Cards Unlock Heroes/Passives/Skins & MOBA Mastery Grants TCG Cards */}
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-950/60 via-navy/80 to-cyan-950/50 border border-cyan-500/35 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-black uppercase tracking-wider text-cyan-300">
+              Cộng Hưởng Liên Chế Độ (MOBA Mastery ⇄ Thẻ Hiếm TCG)
+            </div>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Đã mở qua thẻ TCG: <strong className="text-cyan-200">{synergy.heroesUnlockedBySynergy}/{synergy.totalLinkedHeroes} Tướng</strong> • <strong className="text-emerald-300">{synergy.passivesUnlockedCount} Nội Tại</strong> • <strong className="text-amber-300">{synergy.skinsUnlockedCount} Skin</strong> • Tổng Thông Thạo Lv.{synergy.totalMasteryLevels}
+            </p>
+          </div>
+          {synergyClaimNotice && (
+            <span className="px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-xs font-bold">
+              {synergyClaimNotice}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          {synergy.heroStatuses.slice(0, 6).map((st) => {
+            const firstClaimable = st.claimableMilestones[0];
+            return (
+              <div
+                key={st.link.heroId}
+                className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800 text-[11px] flex flex-col justify-between gap-1.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono font-black text-cyan-300">{st.link.elementSymbol}</span>
+                  <span className="text-[10px] font-mono text-amber-300">Lv.{st.mastery.level}</span>
+                </div>
+                <div className="font-bold text-slate-100 truncate">{st.link.elementNameVi}</div>
+                <div className="text-[10px] text-slate-400">
+                  TCG: {st.tcgCopiesOwned}/3 • {st.skinUnlocked ? 'Full Skin' : st.passiveUnlocked ? 'Có Nội Tại' : st.heroUnlockedByTcg ? 'Đã Mở' : 'Chưa Sở Hữu'}
+                </div>
+                {firstClaimable ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sound.playUiClick();
+                      const res = claimHeroMasteryMilestone(st.link.heroId, firstClaimable);
+                      if (res.claimed) {
+                        setSynergyTick((t) => t + 1);
+                        setSynergyClaimNotice(
+                          `Nhận thưởng Thông Thạo ${st.link.elementNameVi} Lv.${firstClaimable}: Thẻ [${res.rewardCardNameVi}] + FX [${res.signatureFxNameVi}]!`,
+                        );
+                      }
+                    }}
+                    className="w-full py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[10px]"
+                  >
+                    Nhận Quà Lv.{firstClaimable}
+                  </button>
+                ) : (
+                  <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                    <div
+                      className="h-full bg-cyan-400"
+                      style={{ width: `${Math.min(100, Math.round((st.mastery.xp / Math.max(1, st.nextMasteryXp)) * 100))}%` }}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 

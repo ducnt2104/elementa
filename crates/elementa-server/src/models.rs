@@ -2,7 +2,8 @@ use chrono::{DateTime, Datelike, Duration, FixedOffset, Utc};
 use elementa_core::cards::preset_decks;
 use elementa_core::economy::{quest_templates, rank_for_elo, BoosterDropRates, QuestCadence};
 use elementa_core::synergy::{
-    card_unlocks_hero, mastery_level_for_xp, unlocked_heroes_from_cards, HeroSavedLoadouts,
+    card_unlocks_hero, mastery_level_for_xp, unlocked_heroes_from_cards,
+    unlocked_passives_from_card_counts, unlocked_skins_from_card_counts,
 };
 use elementa_core::tcg::{LabTowerRun, TcgMatchState};
 use serde::{Deserialize, Serialize};
@@ -217,9 +218,19 @@ pub struct UserRecord {
     #[serde(default)]
     pub unlocked_heroes: Vec<String>,
     #[serde(default)]
+    pub unlocked_skins: Vec<String>,
+    #[serde(default)]
+    pub unlocked_passives: Vec<String>,
+    #[serde(default)]
+    pub unlocked_signature_fx: Vec<String>,
+    #[serde(default)]
+    pub claimed_mastery_milestones: Vec<String>,
+    #[serde(default)]
     pub element_mastery_xp: HashMap<String, u32>,
     #[serde(default)]
-    pub skill_loadouts: HashMap<String, HeroSavedLoadouts>,
+    pub pack_pity_counters: HashMap<String, u32>,
+    #[serde(default)]
+    pub warnings: Vec<UserWarning>,
     pub equipped: EquippedCosmetics,
     pub decks: Vec<SavedDeck>,
     pub unlocked_elements: Vec<u8>,
@@ -259,6 +270,8 @@ impl UserRecord {
         }
         let owned_ids: Vec<String> = owned_cards.keys().cloned().collect();
         let unlocked_heroes = unlocked_heroes_from_cards(&owned_ids);
+        let unlocked_passives = unlocked_passives_from_card_counts(&owned_cards);
+        let unlocked_skins = unlocked_skins_from_card_counts(&owned_cards);
         // Grant a starter selection of elements for Periodic Dex progression
         let unlocked_elements = vec![1, 2, 3, 6, 7, 8, 11, 17, 19, 26];
 
@@ -287,8 +300,13 @@ impl UserRecord {
             owned_cards,
             owned_items: Vec::new(),
             unlocked_heroes,
+            unlocked_skins,
+            unlocked_passives,
+            unlocked_signature_fx: Vec::new(),
+            claimed_mastery_milestones: Vec::new(),
             element_mastery_xp: HashMap::new(),
-            skill_loadouts: HashMap::new(),
+            pack_pity_counters: HashMap::new(),
+            warnings: Vec::new(),
             equipped: EquippedCosmetics::default(),
             decks,
             unlocked_elements,
@@ -373,6 +391,22 @@ impl UserRecord {
         }
         merged_heroes.sort();
 
+        let mut merged_passives = self.unlocked_passives.clone();
+        for p in unlocked_passives_from_card_counts(&self.owned_cards) {
+            if !merged_passives.iter().any(|x| x == &p) {
+                merged_passives.push(p);
+            }
+        }
+        merged_passives.sort();
+
+        let mut merged_skins = self.unlocked_skins.clone();
+        for s in unlocked_skins_from_card_counts(&self.owned_cards) {
+            if !merged_skins.iter().any(|x| x == &s) {
+                merged_skins.push(s);
+            }
+        }
+        merged_skins.sort();
+
         PublicUser {
             id: self.id.clone(),
             email: self.email.clone(),
@@ -387,11 +421,16 @@ impl UserRecord {
             xp: self.xp,
             level: self.level,
             pity_counter: self.pity_counter,
+            pack_pity_counters: self.pack_pity_counters.clone(),
             owned_cards: self.owned_cards.clone(),
             owned_items: self.owned_items.clone(),
             unlocked_heroes: merged_heroes,
+            unlocked_skins: merged_skins,
+            unlocked_passives: merged_passives,
+            unlocked_signature_fx: self.unlocked_signature_fx.clone(),
+            claimed_mastery_milestones: self.claimed_mastery_milestones.clone(),
             element_mastery_xp: self.element_mastery_xp.clone(),
-            skill_loadouts: self.skill_loadouts.clone(),
+            warnings: self.warnings.clone(),
             equipped: self.equipped.clone(),
             decks: self.decks.clone(),
             unlocked_elements: self.unlocked_elements.clone(),
@@ -435,9 +474,19 @@ pub struct PublicUser {
     #[serde(default)]
     pub unlocked_heroes: Vec<String>,
     #[serde(default)]
+    pub unlocked_skins: Vec<String>,
+    #[serde(default)]
+    pub unlocked_passives: Vec<String>,
+    #[serde(default)]
+    pub unlocked_signature_fx: Vec<String>,
+    #[serde(default)]
+    pub claimed_mastery_milestones: Vec<String>,
+    #[serde(default)]
     pub element_mastery_xp: HashMap<String, u32>,
     #[serde(default)]
-    pub skill_loadouts: HashMap<String, HeroSavedLoadouts>,
+    pub pack_pity_counters: HashMap<String, u32>,
+    #[serde(default)]
+    pub warnings: Vec<UserWarning>,
     pub equipped: EquippedCosmetics,
     pub decks: Vec<SavedDeck>,
     pub unlocked_elements: Vec<u8>,
@@ -555,6 +604,19 @@ pub struct InboxItemView {
     pub expires_at: Option<DateTime<Utc>>,
 }
 
+fn default_one() -> u32 {
+    1
+}
+
+/// Admin warning record stored on a player's profile.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UserWarning {
+    pub id: String,
+    pub reason: String,
+    pub issued_by: String,
+    pub created_at: DateTime<Utc>,
+}
+
 /// Redeemable giftcode definition (`giftcodes`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GiftcodeRecord {
@@ -562,6 +624,8 @@ pub struct GiftcodeRecord {
     pub title: String,
     pub rewards: RewardBundle,
     pub max_uses: u32,
+    #[serde(default = "default_one")]
+    pub per_user_limit: u32,
     pub used_count: u32,
     pub active: bool,
     pub expires_at: Option<DateTime<Utc>>,
@@ -569,16 +633,22 @@ pub struct GiftcodeRecord {
     pub created_at: DateTime<Utc>,
 }
 
-/// Per-user giftcode redemption receipt (`giftcode_redemptions`, unique `(code, user_id)`).
+/// Per-user giftcode redemption receipt (`giftcode_redemptions`, unique `(code, user_id, redemption_seq)`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GiftcodeRedemption {
     pub id: String,
     pub code: String,
     pub user_id: String,
+    #[serde(default = "default_one")]
+    pub redemption_seq: u32,
+    #[serde(default)]
+    pub user_email: String,
+    #[serde(default)]
+    pub display_name: String,
     pub redeemed_at: DateTime<Utc>,
 }
 
-/// Immutable admin mutation audit entry (`admin_audit_logs`).
+/// Immutable admin mutation audit entry (`audit_logs`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AdminAuditLog {
     pub id: String,
@@ -591,6 +661,47 @@ pub struct AdminAuditLog {
     pub created_at: DateTime<Utc>,
 }
 
+/// Live-Ops card balance override (applied immediately without redeploy).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct CardBalanceOverride {
+    #[serde(default)]
+    pub atk: Option<i32>,
+    #[serde(default)]
+    pub hp: Option<i32>,
+    #[serde(default)]
+    pub electron_cost: Option<u8>,
+}
+
+/// Live-Ops MOBA hero balance override (applied immediately without redeploy).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct HeroBalanceOverride {
+    #[serde(default)]
+    pub max_hp: Option<f32>,
+    #[serde(default)]
+    pub attack_damage: Option<f32>,
+    #[serde(default)]
+    pub ability_power: Option<f32>,
+    #[serde(default)]
+    pub armor: Option<f32>,
+    #[serde(default)]
+    pub magic_resist: Option<f32>,
+    #[serde(default)]
+    pub move_speed: Option<f32>,
+    #[serde(default)]
+    pub skill_cooldown_mult: Option<f32>,
+}
+
+/// Global Broadcast Banner pushed live over WebSocket (`broadcast_banner` event).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BroadcastBanner {
+    pub id: String,
+    pub message: String,
+    pub severity: String, // "info" | "warning" | "event" | "maintenance"
+    pub created_by: String,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
 /// Hot-reloaded admin runtime configuration (`server_config`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerRuntimeConfig {
@@ -598,6 +709,14 @@ pub struct ServerRuntimeConfig {
     pub x2_event_label: String,
     pub shop_price_overrides: HashMap<String, u32>,
     pub booster_rate_override: Option<BoosterDropRates>,
+    #[serde(default)]
+    pub pack_rate_overrides: HashMap<String, BoosterDropRates>,
+    #[serde(default)]
+    pub card_balance_overrides: HashMap<String, CardBalanceOverride>,
+    #[serde(default)]
+    pub hero_balance_overrides: HashMap<String, HeroBalanceOverride>,
+    #[serde(default)]
+    pub active_broadcast: Option<BroadcastBanner>,
     pub maintenance_notice: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
@@ -609,6 +728,10 @@ impl Default for ServerRuntimeConfig {
             x2_event_label: "Normal Lab Rates".to_string(),
             shop_price_overrides: HashMap::new(),
             booster_rate_override: None,
+            pack_rate_overrides: HashMap::new(),
+            card_balance_overrides: HashMap::new(),
+            hero_balance_overrides: HashMap::new(),
+            active_broadcast: None,
             maintenance_notice: None,
             updated_at: Utc::now(),
         }
@@ -672,4 +795,156 @@ pub struct LeaderboardEntry {
     pub tower_best_floor: u8,
     pub equipped_title: String,
     pub equipped_frame: String,
+}
+
+/// Active match snapshot persisted for F5 / network-drop auto-reconnect (`match_snapshots`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchSnapshotRecord {
+    pub id: String,
+    pub user_id: String,
+    pub match_id: String,
+    pub mode: String, // "tcg" | "moba"
+    pub turn_or_tick: u64,
+    pub state: serde_json::Value,
+    #[serde(default)]
+    pub metadata: serde_json::Value,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Compact match replay record stored in `match_replays`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchReplayRecord {
+    pub id: String,
+    pub match_id: String,
+    pub user_id: String,
+    pub display_name: String,
+    pub mode: String, // "tcg" | "moba"
+    pub title: String,
+    pub opponent_name: String,
+    pub result: String, // "win" | "loss" | "draw"
+    pub duration_secs: u32,
+    #[serde(default = "default_json_format")]
+    pub format: String, // "json" | "binary_b64"
+    pub events: serde_json::Value,
+    #[serde(default)]
+    pub summary: serde_json::Value,
+    #[serde(default)]
+    pub is_public: bool,
+    pub created_at: DateTime<Utc>,
+}
+
+fn default_json_format() -> String {
+    "json".to_string()
+}
+
+/// Completed match history summary stored in `matches`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchHistoryRecord {
+    pub id: String,
+    pub match_id: String,
+    pub mode: String, // "tcg" | "moba"
+    pub ranked: bool,
+    pub player_ids: Vec<String>,
+    pub winner_id: Option<String>,
+    #[serde(default)]
+    pub summary: serde_json::Value,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: DateTime<Utc>,
+}
+
+/// Live-Ops custom/override TCG card document (`cards`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveCardRecord {
+    pub id: String,
+    pub name_vi: String,
+    #[serde(default)]
+    pub name_en: String,
+    pub symbol_or_formula: String,
+    pub kind: String,
+    pub rarity: String,
+    pub electron_cost: u8,
+    pub atk: i32,
+    pub hp: i32,
+    #[serde(default)]
+    pub atomic_number: Option<u8>,
+    #[serde(default)]
+    pub family: Option<String>,
+    #[serde(default)]
+    pub chemical_tag: String,
+    #[serde(default)]
+    pub passive_vi: String,
+    #[serde(default)]
+    pub educational_note_vi: String,
+    #[serde(default = "default_true_flag")]
+    pub active: bool,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Live-Ops custom/archetype deck document (`decks`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveDeckRecord {
+    pub id: String,
+    #[serde(default)]
+    pub owner_id: Option<String>,
+    pub name_vi: String,
+    #[serde(default)]
+    pub name_en: String,
+    pub archetype: String,
+    #[serde(default)]
+    pub description_vi: String,
+    pub card_ids: Vec<String>,
+    #[serde(default)]
+    pub extra_card_ids: Vec<String>,
+    #[serde(default = "default_true_flag")]
+    pub active: bool,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Live-Ops MOBA hero document (`moba_heroes`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveHeroRecord {
+    pub id: String,
+    pub symbol: String,
+    pub name_vi: String,
+    #[serde(default)]
+    pub name_en: String,
+    pub role: String,
+    pub max_hp: f32,
+    pub max_mana: f32,
+    pub attack_damage: f32,
+    pub ability_power: f32,
+    pub armor: f32,
+    pub magic_resist: f32,
+    pub move_speed: f32,
+    pub attack_range: f32,
+    #[serde(default)]
+    pub skills: serde_json::Value,
+    #[serde(default = "default_true_flag")]
+    pub active: bool,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Live-Ops Shop item document (`shop_items`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveShopItemRecord {
+    pub id: String,
+    pub name_vi: String,
+    #[serde(default)]
+    pub name_en: String,
+    pub category: String,
+    pub rarity: String,
+    pub currency: String, // "Atoms" | "QuantumCrystals" | "AtomDust"
+    pub price: u32,
+    #[serde(default)]
+    pub description_vi: String,
+    #[serde(default)]
+    pub css_or_vfx_key: String,
+    #[serde(default = "default_true_flag")]
+    pub active: bool,
+    pub updated_at: DateTime<Utc>,
+}
+
+fn default_true_flag() -> bool {
+    true
 }

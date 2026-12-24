@@ -1,7 +1,7 @@
 //! `elementa-wasm` — Zero-panic `wasm-bindgen` WebAssembly bindings exposing
-//! `elementa-core` (periodic table, chemistry reactions, TCG rules & AI, MOBA 2.5D
-//! simulation & A* pathfinding, Hero Forge validation, fuzzy search) plus
-//! 60–120 FPS procedural VFX kinematics (Living Dragon Spine & Electron Orbits).
+//! `elementa-core` (periodic table, chemistry reactions, TCG Chain Resolver & 4-level AI,
+//! MOBA 2.5D simulation, collision/range/reaction calculators & A* pathfinding,
+//! Cross-Mode Synergy Vault, fuzzy search) plus 60–120 FPS procedural VFX kinematics.
 //!
 //! Every exported function returns a structured JSON envelope (`WasmResponse<T>`)
 //! and guarantees zero panics on malformed JSON, invalid coordinates, or non-finite floats.
@@ -13,29 +13,33 @@ use elementa_core::cards::{card_catalog, preset_decks};
 use elementa_core::catalog_summary;
 use elementa_core::duel::{
     choose_duel_ai_action, duel_card_profile, duel_starter_decks, special_duel_card_profiles,
-    DuelAction, DuelActionOutcome, DuelMode, DuelState, LegalActionHint,
+    DuelAction, DuelActionOutcome, DuelMode, DuelState, LegalActionHint, SpellSpeed,
 };
 use elementa_core::economy::{flash_lab_quiz_bank, shop_catalog};
 use elementa_core::elements::periodic_table;
 use elementa_core::moba::{
-    branching_items_catalog, moba_heroes_catalog, moba_items_catalog,
-    validate_hero_forge_blueprint, ForgedSkillCastResult, GoldPopupEvent, HeroForgeBlueprint,
-    HeroForgeError, MobaMatchState, MobaMode, MobaReactionEvent, ProjectileSpec, SummonerCastResult,
-    SummonerSpell, TowerShotEvent, Vec2,
+    branching_items_catalog, calculate_moba_reaction, evaluate_moba_collisions,
+    evaluate_moba_skill_range, moba_heroes_catalog, moba_items_catalog, GoldPopupEvent,
+    MobaCollisionBatchInput, MobaMatchState, MobaMode, MobaReactionCalcInput, MobaReactionEvent,
+    MobaSkillRangeInput, ProjectileSpec, SummonerCastResult, SummonerSpell, TowerShotEvent, Vec2,
 };
-use elementa_core::reactions::{reactions_catalog, resolve_reaction_trigger, ChemicalReaction};
+use elementa_core::reactions::{
+    find_reactions_for_inputs, reactions_catalog, resolve_reaction_trigger, verify_stoichiometry,
+    ChemicalReaction,
+};
 use elementa_core::rng::DeterministicRng;
 use elementa_core::search::fuzzy_search;
 use elementa_core::synergy::{
-    compile_card_to_moba_skill, hero_unique_kits, list_compatible_skill_cards,
-    mastery_rewards_table, skill_blueprints_catalog, unlocked_heroes_from_cards,
-    validate_skill_loadout, CompiledSkillLoadout, SkillForgeError, SkillSlot,
+    mastery_level_for_xp, mastery_milestone_rewards_for_symbol, mastery_rewards_table,
+    unlocked_heroes_from_cards, unlocked_passives_from_card_counts,
+    unlocked_skins_from_card_counts,
 };
 use elementa_core::tcg::{
     tower_floor_boss, tower_floors, ActionOutcome, LabTowerRun, TcgAction, TcgMatchState, TcgMode,
     TowerDraftOption, TowerFloorBoss,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use wasm_bindgen::prelude::*;
 
@@ -386,17 +390,10 @@ pub struct TcgAiMoveResult {
 }
 
 fn parse_ai_difficulty(raw: &str) -> Result<AiDifficulty, String> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "novice" | "easy" | "beginner" => Ok(AiDifficulty::Novice),
-        "chemist" | "medium" | "normal" => Ok(AiDifficulty::Chemist),
-        "professor" | "hard" | "expert" => Ok(AiDifficulty::Professor),
-        other => Err(format!(
-            "Unknown AI difficulty '{other}'. Expected Novice, Chemist, or Professor."
-        )),
-    }
+    AiDifficulty::parse_str(raw)
 }
 
-/// Choose the next deterministic TCG AI move (`Novice` / `Chemist` / `Professor`).
+/// Choose the next deterministic TCG AI move (`Easy`/`Novice`, `Medium`/`Chemist`, `Hard`/`Professor`, `Master`).
 #[wasm_bindgen]
 pub fn wasm_tcg_ai_choose_move(state_json: &str, difficulty: &str) -> String {
     let state: TcgMatchState = match serde_json::from_str(state_json) {
@@ -770,52 +767,258 @@ pub fn wasm_moba_find_path(grid_json: &str, sx: i32, sy: i32, gx: i32, gy: i32) 
     })
 }
 
-/// Validation result payload returned by `wasm_validate_hero_forge`.
+// ============================================================================
+// TCG CHAIN RESOLVER, CHEMICAL REACTION VALIDATOR & MOBA CALCULATORS
+// ============================================================================
+
+/// Single link submitted to `wasm_tcg_resolve_chain`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HeroForgeValidationResult {
+pub struct TcgChainLinkInput {
+    pub link_number: usize,
+    pub player: usize,
+    pub card_id: String,
+    pub card_name_vi: String,
+    pub spell_speed: u8, // 1 = SS1, 2 = SS2, 3 = SS3 (Counter Trap)
+    #[serde(default)]
+    pub element_tag: Option<String>,
+    #[serde(default)]
+    pub negates_previous: bool,
+    #[serde(default)]
+    pub damage: i32,
+    #[serde(default)]
+    pub heal: i32,
+}
+
+/// Resolved step emitted in LIFO order by `wasm_tcg_resolve_chain`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TcgChainResolvedStep {
+    pub link_number: usize,
+    pub player: usize,
+    pub card_id: String,
+    pub card_name_vi: String,
+    pub negated: bool,
+    pub effective_damage: i32,
+    pub effective_heal: i32,
+    pub triggered_reaction_id: Option<String>,
+    pub balanced_equation: Option<String>,
+}
+
+/// Complete resolution report returned by `wasm_tcg_resolve_chain`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TcgChainResolveOutput {
     pub valid: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub error_message: Option<String>,
+    pub steps: Vec<TcgChainResolvedStep>,
+    pub reactions_triggered: Vec<String>,
 }
 
-fn hero_forge_error_code(err: &HeroForgeError) -> &'static str {
-    match err {
-        HeroForgeError::InvalidName => "INVALID_NAME",
-        HeroForgeError::UnsafeContent => "UNSAFE_CONTENT",
-        HeroForgeError::UnknownElement(_) => "UNKNOWN_ELEMENT",
-        HeroForgeError::StatOutOfBounds { .. } => "STAT_OUT_OF_BOUNDS",
-        HeroForgeError::PowerBudgetExceeded { .. } => "POWER_BUDGET_EXCEEDED",
-    }
-}
-
-/// Validate a custom/AI-generated Hero Forge blueprint JSON against strict stat bounds,
-/// real periodic element check, power budget cap, and XSS/script safety rules.
+/// Validate Spell Speed progression (`SS1 -> SS2 -> SS3`) and resolve a TCG chain in strict LIFO order,
+/// automatically checking chemical reactions between adjacent active links.
 #[wasm_bindgen]
-pub fn wasm_validate_hero_forge(blueprint_json: &str) -> String {
-    let bp: HeroForgeBlueprint = match serde_json::from_str(blueprint_json) {
-        Ok(b) => b,
+pub fn wasm_tcg_resolve_chain(chain_json: &str) -> String {
+    let links: Vec<TcgChainLinkInput> = match serde_json::from_str(chain_json) {
+        Ok(v) => v,
+        Err(err) => {
+            return err_json("INVALID_CHAIN_JSON", format!("Invalid chain JSON: {err}"));
+        }
+    };
+    if links.is_empty() {
+        return ok_json(TcgChainResolveOutput {
+            valid: true,
+            error_message: None,
+            steps: Vec::new(),
+            reactions_triggered: Vec::new(),
+        });
+    }
+
+    // Validate Spell Speed rules: Link >= 2 must be >= SS2 and >= previous link's Spell Speed
+    let mut prev_ss = SpellSpeed::SS1;
+    for (idx, link) in links.iter().enumerate() {
+        let ss = match link.spell_speed {
+            1 => SpellSpeed::SS1,
+            2 => SpellSpeed::SS2,
+            3 => SpellSpeed::SS3,
+            _ => {
+                return ok_json(TcgChainResolveOutput {
+                    valid: false,
+                    error_message: Some(format!(
+                        "Link {} has invalid Spell Speed {} (expected 1..=3)",
+                        link.link_number, link.spell_speed
+                    )),
+                    steps: Vec::new(),
+                    reactions_triggered: Vec::new(),
+                });
+            }
+        };
+        if idx > 0 && (ss == SpellSpeed::SS1 || (ss as u8) < (prev_ss as u8)) {
+            return ok_json(TcgChainResolveOutput {
+                valid: false,
+                error_message: Some(format!(
+                    "Chain Link {} (SS{}) cannot respond to SS{}",
+                    link.link_number,
+                    link.spell_speed,
+                    prev_ss as u8
+                )),
+                steps: Vec::new(),
+                reactions_triggered: Vec::new(),
+            });
+        }
+        prev_ss = ss;
+    }
+
+    // Resolve in LIFO order (last link first); negation cancels the immediately preceding link
+    let n = links.len();
+    let mut negated_flags = vec![false; n];
+    let mut steps = Vec::with_capacity(n);
+    let mut reactions_triggered = Vec::new();
+    let mut last_active_tag: Option<String> = None;
+
+    for idx in (0..n).rev() {
+        let link = &links[idx];
+        let is_negated = negated_flags[idx];
+        let mut rx_id = None;
+        let mut eq = None;
+        let mut eff_dmg = if is_negated { 0 } else { link.damage };
+        let eff_heal = if is_negated { 0 } else { link.heal };
+
+        if !is_negated {
+            if link.negates_previous && idx > 0 {
+                negated_flags[idx - 1] = true;
+            }
+            if let Some(ref tag) = link.element_tag {
+                if let Some(ref prev_tag) = last_active_tag {
+                    if let Some(rx) = resolve_reaction_trigger(tag, prev_tag, None) {
+                        rx_id = Some(rx.id.to_string());
+                        eq = Some(rx.balanced_equation.to_string());
+                        eff_dmg += rx.effect.aoe_damage + rx.effect.true_damage;
+                        reactions_triggered.push(rx.id.to_string());
+                    }
+                }
+                last_active_tag = Some(tag.clone());
+            }
+        }
+
+        steps.push(TcgChainResolvedStep {
+            link_number: link.link_number,
+            player: link.player,
+            card_id: link.card_id.clone(),
+            card_name_vi: link.card_name_vi.clone(),
+            negated: is_negated,
+            effective_damage: eff_dmg,
+            effective_heal: eff_heal,
+            triggered_reaction_id: rx_id,
+            balanced_equation: eq,
+        });
+    }
+
+    ok_json(TcgChainResolveOutput {
+        valid: true,
+        error_message: None,
+        steps,
+        reactions_triggered,
+    })
+}
+
+/// Output payload returned by `wasm_validate_chemical_reaction`.
+#[derive(Debug, Clone, Serialize)]
+pub struct ChemicalReactionValidationResult {
+    pub valid: bool,
+    pub reactants: Vec<String>,
+    pub matched_count: usize,
+    pub primary_reaction: Option<&'static ChemicalReaction>,
+    pub stoichiometry_verified: bool,
+}
+
+/// Validate whether a JSON array of reactant symbols/formulas triggers a real stoichiometrically
+/// balanced reaction from `elementa-core`'s chemistry engine.
+#[wasm_bindgen]
+pub fn wasm_validate_chemical_reaction(reactants_json: &str, field_condition: &str) -> String {
+    let reactants: Vec<String> = match serde_json::from_str(reactants_json) {
+        Ok(r) => r,
         Err(err) => {
             return err_json(
-                "INVALID_BLUEPRINT_JSON",
-                format!("Invalid HeroForgeBlueprint JSON: {err}"),
+                "INVALID_REACTANTS_JSON",
+                format!("Invalid reactants JSON array: {err}"),
             );
         }
     };
-
-    match validate_hero_forge_blueprint(&bp) {
-        Ok(()) => ok_json(HeroForgeValidationResult {
-            valid: true,
-            error_code: None,
-            error_message: None,
-        }),
-        Err(err) => ok_json(HeroForgeValidationResult {
+    let cleaned: Vec<String> = reactants
+        .into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if cleaned.len() < 2 {
+        return ok_json(ChemicalReactionValidationResult {
             valid: false,
-            error_code: Some(hero_forge_error_code(&err).to_string()),
-            error_message: Some(err.to_string()),
-        }),
+            reactants: cleaned,
+            matched_count: 0,
+            primary_reaction: None,
+            stoichiometry_verified: false,
+        });
     }
+
+    let cond = field_condition.trim();
+    let cond_opt = if cond.is_empty() { None } else { Some(cond) };
+    let refs: Vec<&str> = cleaned.iter().map(String::as_str).collect();
+    let matched = find_reactions_for_inputs(&refs);
+    let primary = resolve_reaction_trigger(&cleaned[0], &cleaned[1], cond_opt)
+        .or_else(|| matched.first().copied());
+    let stoich_ok = primary
+        .map(|r| verify_stoichiometry(r.balanced_equation).unwrap_or(true))
+        .unwrap_or(false);
+
+    ok_json(ChemicalReactionValidationResult {
+        valid: primary.is_some(),
+        reactants: cleaned,
+        matched_count: matched.len(),
+        primary_reaction: primary,
+        stoichiometry_verified: stoich_ok,
+    })
+}
+
+/// Batch MOBA circle & swept-segment collision detector running off-thread in WASM.
+#[wasm_bindgen]
+pub fn wasm_moba_check_collisions(input_json: &str) -> String {
+    let input: MobaCollisionBatchInput = match serde_json::from_str(input_json) {
+        Ok(v) => v,
+        Err(err) => {
+            return err_json(
+                "INVALID_COLLISION_JSON",
+                format!("Invalid MOBA collision input JSON: {err}"),
+            );
+        }
+    };
+    ok_json(evaluate_moba_collisions(&input))
+}
+
+/// Evaluate MOBA skill range, Circle/Line/Cone telegraph inclusion, and predicted damage.
+#[wasm_bindgen]
+pub fn wasm_moba_evaluate_skill_range(input_json: &str) -> String {
+    let input: MobaSkillRangeInput = match serde_json::from_str(input_json) {
+        Ok(v) => v,
+        Err(err) => {
+            return err_json(
+                "INVALID_SKILL_RANGE_JSON",
+                format!("Invalid MOBA skill range JSON: {err}"),
+            );
+        }
+    };
+    ok_json(evaluate_moba_skill_range(&input))
+}
+
+/// Calculate MOBA inter-hero/skill elemental reaction damage, CC, equation, and VFX tag.
+#[wasm_bindgen]
+pub fn wasm_moba_calculate_reaction(input_json: &str) -> String {
+    let input: MobaReactionCalcInput = match serde_json::from_str(input_json) {
+        Ok(v) => v,
+        Err(err) => {
+            return err_json(
+                "INVALID_MOBA_REACTION_JSON",
+                format!("Invalid MOBA reaction JSON: {err}"),
+            );
+        }
+    };
+    ok_json(calculate_moba_reaction(&input))
 }
 
 // ============================================================================
@@ -1369,20 +1572,8 @@ pub fn wasm_duel_ai_choose(state_json: &str, difficulty: &str) -> String {
 }
 
 // ============================================================================
-// v4.5 CROSS-MODE UNIFIED VAULT & CARD-TO-MOBA SKILL FORGE (`synergy::*`)
+// CROSS-MODE UNIFIED VAULT & SYNERGY EXPORTS (`synergy::vault`)
 // ============================================================================
-
-fn parse_skill_slot(raw: &str) -> Result<SkillSlot, String> {
-    match raw.trim().to_ascii_uppercase().as_str() {
-        "Q" | "0" => Ok(SkillSlot::Q),
-        "W" | "1" => Ok(SkillSlot::W),
-        "E" | "2" => Ok(SkillSlot::E),
-        "R" | "3" => Ok(SkillSlot::R),
-        other => Err(format!(
-            "Invalid skill slot '{other}'. Expected Q, W, E, or R."
-        )),
-    }
-}
 
 fn parse_owned_cards_json(owned_cards_json: &str) -> Result<Vec<String>, String> {
     let trimmed = owned_cards_json.trim();
@@ -1391,31 +1582,6 @@ fn parse_owned_cards_json(owned_cards_json: &str) -> Result<Vec<String>, String>
     }
     serde_json::from_str::<Vec<String>>(trimmed)
         .map_err(|err| format!("Invalid owned_cards JSON array: {err}"))
-}
-
-fn skill_forge_error_code(err: &SkillForgeError) -> &'static str {
-    match err {
-        SkillForgeError::UnknownCard(_) => "UNKNOWN_CARD",
-        SkillForgeError::CardNotForgeable(_) => "CARD_NOT_FORGEABLE",
-        SkillForgeError::CardNotOwned(_) => "CARD_NOT_OWNED",
-        SkillForgeError::UnknownHeroOrElement(_) => "UNKNOWN_HERO_OR_ELEMENT",
-        SkillForgeError::IncompatibleElement { .. } => "INCOMPATIBLE_ELEMENT",
-        SkillForgeError::DuplicateCardInLoadout(_) => "DUPLICATE_CARD_IN_LOADOUT",
-        SkillForgeError::PowerBudgetExceeded { .. } => "POWER_BUDGET_EXCEEDED",
-        SkillForgeError::TooManySavedLoadouts => "TOO_MANY_SAVED_LOADOUTS",
-    }
-}
-
-/// Return all 12 strictly unique default MOBA Champion Kits (1 Passive + Q/W/E/R each).
-#[wasm_bindgen]
-pub fn wasm_synergy_hero_kits() -> String {
-    ok_json(hero_unique_kits())
-}
-
-/// Return all 117 unique Card-to-MOBA Skill Blueprints across Spells, Traps, Fields, and Fusions.
-#[wasm_bindgen]
-pub fn wasm_synergy_skill_blueprints() -> String {
-    ok_json(skill_blueprints_catalog())
 }
 
 /// Return the Shared Element Mastery Lv.1–10 cross-mode unlock table.
@@ -1434,181 +1600,66 @@ pub fn wasm_synergy_unlocked_heroes(owned_cards_json: &str) -> String {
     ok_json(unlocked_heroes_from_cards(&owned_cards))
 }
 
-/// List all chemically compatible, player-owned cards forgeable into MOBA skills for `hero_element`.
+/// Compute full bidirectional Cross-Mode Synergy unlocks (MOBA Heroes, Passives, Skins + Mastery rewards)
+/// from owned card count map (`{"elem_011_na": 3}`) and mastery XP map (`{"Na": 1600}`).
 #[wasm_bindgen]
-pub fn wasm_synergy_compatible_cards(hero_element: &str, owned_cards_json: &str) -> String {
-    let owned_cards = match parse_owned_cards_json(owned_cards_json) {
-        Ok(c) => c,
-        Err(msg) => return err_json("INVALID_OWNED_CARDS_JSON", msg),
-    };
-    ok_json(list_compatible_skill_cards(hero_element.trim(), &owned_cards))
-}
-
-/// Compile a player-owned TCG card into a Balance-Guarded MOBA skill for `slot` (`Q`/`W`/`E`/`R`).
-#[wasm_bindgen]
-pub fn wasm_synergy_compile_skill(
-    hero_element: &str,
-    slot: &str,
-    card_id: &str,
-    owned_cards_json: &str,
-) -> String {
-    let parsed_slot = match parse_skill_slot(slot) {
-        Ok(s) => s,
-        Err(msg) => return err_json("INVALID_SKILL_SLOT", msg),
-    };
-    let owned_cards = match parse_owned_cards_json(owned_cards_json) {
-        Ok(c) => c,
-        Err(msg) => return err_json("INVALID_OWNED_CARDS_JSON", msg),
-    };
-    match compile_card_to_moba_skill(hero_element.trim(), parsed_slot, card_id.trim(), &owned_cards)
-    {
-        Ok(compiled) => ok_json(compiled),
-        Err(err) => err_json(skill_forge_error_code(&err), err.to_string()),
-    }
-}
-
-/// Validation result payload returned by `wasm_synergy_validate_loadout`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SkillLoadoutValidationResult {
-    pub valid: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_code: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error_message: Option<String>,
-}
-
-/// Strictly validate a custom Hero `CompiledSkillLoadout` JSON against ownership,
-/// chemical compatibility, duplicate-card rules, and Balance Guard slot Power Budgets.
-#[wasm_bindgen]
-pub fn wasm_synergy_validate_loadout(
-    hero_id: &str,
-    loadout_json: &str,
-    owned_cards_json: &str,
-) -> String {
-    let loadout: CompiledSkillLoadout = match serde_json::from_str(loadout_json) {
-        Ok(l) => l,
-        Err(err) => {
-            return err_json(
-                "INVALID_LOADOUT_JSON",
-                format!("Invalid CompiledSkillLoadout JSON: {err}"),
-            );
-        }
-    };
-    let owned_cards = match parse_owned_cards_json(owned_cards_json) {
-        Ok(c) => c,
-        Err(msg) => return err_json("INVALID_OWNED_CARDS_JSON", msg),
-    };
-
-    match validate_skill_loadout(hero_id.trim(), &loadout, &owned_cards) {
-        Ok(()) => ok_json(SkillLoadoutValidationResult {
-            valid: true,
-            error_code: None,
-            error_message: None,
-        }),
-        Err(err) => ok_json(SkillLoadoutValidationResult {
-            valid: false,
-            error_code: Some(skill_forge_error_code(&err).to_string()),
-            error_message: Some(err.to_string()),
-        }),
-    }
-}
-
-// ============================================================================
-// v4.5 PRO MOBA 2.5D LOADOUT, SKILL CAST, QUICK-BUY & SUMMONER SPELL EXPORTS
-// ============================================================================
-
-/// Optional wrapper permitting explicit `owned_cards` alongside a `CompiledSkillLoadout`.
-#[derive(Debug, Clone, Deserialize)]
-struct MobaEquipLoadoutEnvelope {
-    pub loadout: CompiledSkillLoadout,
-    #[serde(default)]
-    pub owned_cards: Option<Vec<String>>,
-}
-
-/// Mount a Card-Forged `CompiledSkillLoadout` onto `hero_id` inside a serialized `MobaMatchState`.
-/// Accepts either `{ "loadout": <CompiledSkillLoadout>, "owned_cards": [...] }` or a bare
-/// `<CompiledSkillLoadout>` (for offline sandbox testing where loadout cards are assumed owned).
-#[wasm_bindgen]
-pub fn wasm_moba_equip_loadout(state_json: &str, hero_id: &str, loadout_json: &str) -> String {
-    let mut state: MobaMatchState = match serde_json::from_str(state_json) {
-        Ok(s) => s,
-        Err(err) => {
-            return err_json("INVALID_STATE_JSON", format!("Invalid MOBA state JSON: {err}"));
-        }
-    };
-
-    let (loadout, owned_cards) =
-        match serde_json::from_str::<MobaEquipLoadoutEnvelope>(loadout_json) {
-            Ok(env) => {
-                let cards = env.owned_cards.unwrap_or_else(|| {
-                    [SkillSlot::Q, SkillSlot::W, SkillSlot::E, SkillSlot::R]
-                        .iter()
-                        .filter_map(|&slot| env.loadout.slot_skill(slot).map(|s| s.card_id.clone()))
-                        .collect()
-                });
-                (env.loadout, cards)
+pub fn wasm_synergy_status(owned_counts_json: &str, mastery_xp_json: &str) -> String {
+    let owned_counts: HashMap<String, u32> = if owned_counts_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        match serde_json::from_str(owned_counts_json) {
+            Ok(m) => m,
+            Err(err) => {
+                return err_json(
+                    "INVALID_OWNED_COUNTS_JSON",
+                    format!("Invalid owned_counts JSON map: {err}"),
+                );
             }
-            Err(_) => match serde_json::from_str::<CompiledSkillLoadout>(loadout_json) {
-                Ok(l) => {
-                    let cards: Vec<String> = [SkillSlot::Q, SkillSlot::W, SkillSlot::E, SkillSlot::R]
-                        .iter()
-                        .filter_map(|&slot| l.slot_skill(slot).map(|s| s.card_id.clone()))
-                        .collect();
-                    (l, cards)
-                }
-                Err(err) => {
-                    return err_json(
-                        "INVALID_LOADOUT_JSON",
-                        format!("Invalid CompiledSkillLoadout JSON: {err}"),
-                    );
-                }
-            },
-        };
-
-    match state.equip_hero_skill_loadout(hero_id.trim(), loadout, &owned_cards) {
-        Ok(()) => ok_json(state),
-        Err(msg) => err_json("MOBA_EQUIP_LOADOUT_ERROR", msg),
-    }
-}
-
-/// Output payload returned by `wasm_moba_cast_forged_skill`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MobaCastForgedSkillPayload {
-    pub state: MobaMatchState,
-    pub result: ForgedSkillCastResult,
-}
-
-/// Cast a mounted Card-Forged Q/W/E/R skill toward `(tx, ty)` inside MOBA 2.5D.
-#[wasm_bindgen]
-pub fn wasm_moba_cast_forged_skill(
-    state_json: &str,
-    hero_id: &str,
-    slot: &str,
-    tx: f32,
-    ty: f32,
-) -> String {
-    if !tx.is_finite() || !ty.is_finite() {
-        return err_json(
-            "INVALID_COORDINATES",
-            "Target coordinates (tx, ty) must be finite numbers",
-        );
-    }
-    let parsed_slot = match parse_skill_slot(slot) {
-        Ok(s) => s,
-        Err(msg) => return err_json("INVALID_SKILL_SLOT", msg),
+        }
     };
-    let mut state: MobaMatchState = match serde_json::from_str(state_json) {
-        Ok(s) => s,
-        Err(err) => {
-            return err_json("INVALID_STATE_JSON", format!("Invalid MOBA state JSON: {err}"));
+    let mastery_xp: HashMap<String, u32> = if mastery_xp_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        match serde_json::from_str(mastery_xp_json) {
+            Ok(m) => m,
+            Err(err) => {
+                return err_json(
+                    "INVALID_MASTERY_XP_JSON",
+                    format!("Invalid mastery_xp JSON map: {err}"),
+                );
+            }
         }
     };
 
-    match state.cast_forged_skill(hero_id.trim(), parsed_slot, Vec2::new(tx, ty)) {
-        Ok(result) => ok_json(MobaCastForgedSkillPayload { state, result }),
-        Err(msg) => err_json("MOBA_CAST_SKILL_ERROR", msg),
+    let owned_ids: Vec<String> = owned_counts
+        .iter()
+        .filter_map(|(k, &v)| if v > 0 { Some(k.clone()) } else { None })
+        .collect();
+    let unlocked_heroes = unlocked_heroes_from_cards(&owned_ids);
+    let unlocked_passives = unlocked_passives_from_card_counts(&owned_counts);
+    let unlocked_skins = unlocked_skins_from_card_counts(&owned_counts);
+
+    let mut milestone_unlocks = Vec::new();
+    for (sym, &xp) in &mastery_xp {
+        let lvl = mastery_level_for_xp(xp);
+        for m in 2..=lvl {
+            if let Some(u) = mastery_milestone_rewards_for_symbol(sym, m) {
+                milestone_unlocks.push(u);
+            }
+        }
     }
+
+    ok_json(serde_json::json!({
+        "unlocked_heroes": unlocked_heroes,
+        "unlocked_passives": unlocked_passives,
+        "unlocked_skins": unlocked_skins,
+        "milestone_unlocks": milestone_unlocks,
+    }))
 }
+
+// ============================================================================
+// MOBA 2.5D QUICK-BUY & SUMMONER SPELL EXPORTS
+// ============================================================================
 
 /// Compute top-4 1-Tap Quick-Buy branching item recommendations for `hero_id`.
 #[wasm_bindgen]
@@ -1982,36 +2033,56 @@ mod tests {
         assert_eq!(parse(&wasm_moba_find_path("{broken", 0, 0, 1, 1))["ok"], false);
 
         // Hero Forge validator valid + unsafe XSS + malformed JSON
-        let valid_bp = serde_json::json!({
-            "name": "Cobalt Alchemist",
-            "element_symbol": "Co",
-            "role": "Fighter",
-            "max_hp": 720.0,
-            "max_mana": 340.0,
-            "attack_damage": 58.0,
-            "ability_power": 22.0,
-            "armor": 34.0,
-            "magic_resist": 30.0,
-            "move_speed": 340.0,
-            "attack_range": 150.0,
-            "skill_q_damage": 80.0,
-            "skill_q_cooldown": 7.0,
-            "skill_r_damage": 200.0,
-            "skill_r_cooldown": 70.0,
-            "lore": "Forged in blue cobalt magnetic flame."
-        })
+        // Chain Resolver & Chemical Reaction Validator
+        let chain_json = serde_json::json!([
+            {
+                "link_number": 1,
+                "player": 0,
+                "card_id": "spell_h2o",
+                "card_name_vi": "Nước Tinh Khiết",
+                "spell_speed": 1,
+                "element_tag": "H2O",
+                "damage": 100
+            },
+            {
+                "link_number": 2,
+                "player": 1,
+                "card_id": "elem_011_na",
+                "card_name_vi": "Natri",
+                "spell_speed": 2,
+                "element_tag": "Na",
+                "damage": 150
+            }
+        ])
         .to_string();
-        let vf_ok = parse(&wasm_validate_hero_forge(&valid_bp));
-        assert_eq!(vf_ok["ok"], true);
-        assert_eq!(vf_ok["data"]["valid"], true);
+        let chain_res = parse(&wasm_tcg_resolve_chain(&chain_json));
+        assert_eq!(chain_res["ok"], true);
+        assert_eq!(chain_res["data"]["valid"], true);
+        assert_eq!(chain_res["data"]["steps"].as_array().unwrap().len(), 2);
 
-        let xss_bp = valid_bp.replace("Cobalt Alchemist", "<script>alert(1)</script>");
-        let vf_bad = parse(&wasm_validate_hero_forge(&xss_bp));
-        assert_eq!(vf_bad["ok"], true);
-        assert_eq!(vf_bad["data"]["valid"], false);
-        assert_eq!(vf_bad["data"]["error_code"], "UNSAFE_CONTENT");
+        let rx_val = parse(&wasm_validate_chemical_reaction(r#"["Na","H2O"]"#, ""));
+        assert_eq!(rx_val["ok"], true);
+        assert_eq!(rx_val["data"]["valid"], true);
+        assert_eq!(rx_val["data"]["stoichiometry_verified"], true);
 
-        assert_eq!(parse(&wasm_validate_hero_forge("{bad"))["ok"], false);
+        // MOBA Collision, Skill Range & Reaction Calculators
+        let col_res = parse(&wasm_moba_check_collisions(
+            r#"{"sources":[{"id":"p1","team":"Blue","pos":{"x":100,"y":100},"radius":20}],"targets":[{"id":"e1","team":"Red","pos":{"x":120,"y":100},"radius":25}]}"#,
+        ));
+        assert_eq!(col_res["ok"], true);
+        assert_eq!(col_res["data"]["hits"].as_array().unwrap().len(), 1);
+
+        let range_res = parse(&wasm_moba_evaluate_skill_range(
+            r#"{"caster_pos":{"x":0,"y":0},"caster_team":"Blue","aim_pos":{"x":100,"y":0},"shape":"circle","range":300,"radius_or_width":80,"base_damage":120,"targets":[{"id":"e1","team":"Red","pos":{"x":120,"y":0},"radius":25}]}"#,
+        ));
+        assert_eq!(range_res["ok"], true);
+        assert_eq!(range_res["data"]["hit_targets"].as_array().unwrap().len(), 1);
+
+        let moba_rx = parse(&wasm_moba_calculate_reaction(
+            r#"{"actor_element":"Na","target_element_or_status":"H2O","caster_ap":80}"#,
+        ));
+        assert_eq!(moba_rx["ok"], true);
+        assert_eq!(moba_rx["data"]["triggered"], true);
     }
 
     #[test]
@@ -2125,8 +2196,8 @@ mod tests {
         assert!(!legal["data"]["actions"].as_array().unwrap().is_empty());
         assert_eq!(legal["data"]["in_chain"], false);
 
-        // AI choose & apply across all 3 difficulties
-        for diff in ["Novice", "Chemist", "Professor"] {
+        // AI choose & apply across all 4 difficulties
+        for diff in ["Easy", "Medium", "Hard", "Master"] {
             let ai = parse(&wasm_duel_ai_choose(&state_json, diff));
             assert_eq!(ai["ok"], true, "Duel AI failed for {diff}");
             let act_json = serde_json::to_string(&ai["data"]["action"]).unwrap();
@@ -2156,73 +2227,34 @@ mod tests {
     }
 
     #[test]
-    fn v45_synergy_vault_and_skill_forge_exports_work_and_guard_inputs() {
-        let kits = parse(&wasm_synergy_hero_kits());
-        assert_eq!(kits["ok"], true);
-        assert_eq!(kits["data"].as_array().unwrap().len(), 12);
-
-        let blueprints = parse(&wasm_synergy_skill_blueprints());
-        assert_eq!(blueprints["ok"], true);
-        assert!(blueprints["data"].as_array().unwrap().len() >= 115);
-
+    fn synergy_vault_exports_work_and_guard_inputs() {
         let mastery = parse(&wasm_synergy_mastery_table());
         assert_eq!(mastery["ok"], true);
         assert_eq!(mastery["data"].as_array().unwrap().len(), 10);
 
-        let owned = r#"["elem_011_na","elem_026_fe","spell_h2o","spell_pt_catalyst","trap_alkali_mine"]"#;
+        let owned = r#"["elem_011_na","elem_026_fe","spell_h2o"]"#;
         let unlocked = parse(&wasm_synergy_unlocked_heroes(owned));
         assert_eq!(unlocked["ok"], true);
         let heroes_arr = unlocked["data"].as_array().unwrap();
         assert!(heroes_arr.iter().any(|v| v == "hero_na_brawler"));
         assert!(heroes_arr.iter().any(|v| v == "hero_fe_warden"));
 
-        let compat = parse(&wasm_synergy_compatible_cards("Na", owned));
-        assert_eq!(compat["ok"], true);
-        assert!(!compat["data"].as_array().unwrap().is_empty());
-
-        let compiled_q = parse(&wasm_synergy_compile_skill("Na", "Q", "spell_h2o", owned));
-        assert_eq!(compiled_q["ok"], true);
-        assert!(
-            compiled_q["data"]["computed_power_budget"].as_u64().unwrap()
-                <= compiled_q["data"]["max_slot_budget"].as_u64().unwrap()
-        );
-
-        let loadout_json = serde_json::json!({
-            "loadout_name": "Na Hydro Burst",
-            "q": compiled_q["data"],
-            "w": null,
-            "e": null,
-            "r": null
-        })
-        .to_string();
-        let val_ok = parse(&wasm_synergy_validate_loadout(
-            "hero_na_brawler",
-            &loadout_json,
-            owned,
+        let status = parse(&wasm_synergy_status(
+            r#"{"elem_011_na":3,"elem_026_fe":2}"#,
+            r#"{"Na":1600}"#,
         ));
-        assert_eq!(val_ok["ok"], true);
-        assert_eq!(val_ok["data"]["valid"], true);
-
-        // Unowned card rejected
-        let unowned = parse(&wasm_synergy_compile_skill("Na", "Q", "spell_h2o", "[]"));
-        assert_eq!(unowned["ok"], false);
-        assert_eq!(unowned["error"]["code"], "CARD_NOT_OWNED");
+        assert_eq!(status["ok"], true);
+        assert!(!status["data"]["unlocked_skins"].as_array().unwrap().is_empty());
+        assert!(!status["data"]["unlocked_passives"].as_array().unwrap().is_empty());
+        assert!(!status["data"]["milestone_unlocks"].as_array().unwrap().is_empty());
 
         // Malformed inputs never panic
         assert_eq!(parse(&wasm_synergy_unlocked_heroes("{bad"))["ok"], false);
-        assert_eq!(parse(&wasm_synergy_compatible_cards("Na", "{bad"))["ok"], false);
-        assert_eq!(
-            parse(&wasm_synergy_compile_skill("Na", "Z", "spell_h2o", owned))["ok"],
-            false
-        );
-        assert_eq!(
-            parse(&wasm_synergy_validate_loadout("hero_na_brawler", "{bad", owned))["ok"],
-            false
-        );
+        assert_eq!(parse(&wasm_synergy_status("{bad", "{}"))["ok"], false);
     }
 
     #[test]
-    fn v45_pro_moba_loadout_cast_quick_buy_and_summoner_exports_work() {
+    fn moba_quick_buy_and_summoner_exports_work() {
         let branching = parse(&wasm_get_moba_branching_items());
         assert_eq!(branching["ok"], true);
         assert_eq!(branching["data"].as_array().unwrap().len(), 18);
@@ -2232,44 +2264,13 @@ mod tests {
         let state_json = serde_json::to_string(&moba["data"]).unwrap();
         let hero0_id = moba["data"]["heroes"][0]["id"].as_str().unwrap().to_string();
 
-        // Compile & equip card-forged Q skill onto Na hero, then cast it
-        let owned = r#"["spell_h2o"]"#;
-        let compiled_q = parse(&wasm_synergy_compile_skill("Na", "Q", "spell_h2o", owned));
-        assert_eq!(compiled_q["ok"], true);
-        let equip_payload = serde_json::json!({
-            "loadout": {
-                "loadout_name": "Hydro Q",
-                "q": compiled_q["data"],
-                "w": null,
-                "e": null,
-                "r": null
-            },
-            "owned_cards": ["spell_h2o"]
-        })
-        .to_string();
-
-        let equipped = parse(&wasm_moba_equip_loadout(&state_json, &hero0_id, &equip_payload));
-        assert_eq!(equipped["ok"], true);
-        let eq_state_json = serde_json::to_string(&equipped["data"]).unwrap();
-
-        let cast = parse(&wasm_moba_cast_forged_skill(
-            &eq_state_json,
-            &hero0_id,
-            "Q",
-            500.0,
-            1900.0,
-        ));
-        assert_eq!(cast["ok"], true);
-        assert_eq!(cast["data"]["result"]["card_id"], "spell_h2o");
-        let after_cast_json = serde_json::to_string(&cast["data"]["state"]).unwrap();
-
         // Quick-Buy & Buy branching Tier 1 item (500 starting gold >= 350 cost)
-        let qb = parse(&wasm_moba_quick_buy(&after_cast_json, &hero0_id));
+        let qb = parse(&wasm_moba_quick_buy(&state_json, &hero0_id));
         assert_eq!(qb["ok"], true);
         let first_item_id = qb["data"][0]["item_id"].as_str().unwrap().to_string();
         assert_eq!(qb["data"][0]["affordable"], true);
 
-        let bought = parse(&wasm_moba_buy_item(&after_cast_json, &hero0_id, &first_item_id));
+        let bought = parse(&wasm_moba_buy_item(&state_json, &hero0_id, &first_item_id));
         assert_eq!(bought["ok"], true);
         assert!(bought["data"]["gold_spent"].as_u64().unwrap() > 0);
         let after_buy_json = serde_json::to_string(&bought["data"]["state"]).unwrap();
@@ -2306,20 +2307,12 @@ mod tests {
 
         // Guard invalid inputs / NaN coordinates
         assert_eq!(
-            parse(&wasm_moba_cast_forged_skill(&eq_state_json, &hero0_id, "Q", f32::NAN, 0.0))["ok"],
-            false
-        );
-        assert_eq!(
             parse(&wasm_moba_cast_summoner(&after_buy_json, &hero0_id, "UnknownSpell", 0.0, 0.0))["ok"],
             false
         );
         assert_eq!(parse(&wasm_moba_quick_buy("{bad", &hero0_id))["ok"], false);
         assert_eq!(
-            parse(&wasm_moba_buy_item(&after_cast_json, &hero0_id, "nope_item"))["ok"],
-            false
-        );
-        assert_eq!(
-            parse(&wasm_moba_equip_loadout(&state_json, &hero0_id, "{bad"))["ok"],
+            parse(&wasm_moba_buy_item(&state_json, &hero0_id, "nope_item"))["ok"],
             false
         );
     }

@@ -15,8 +15,6 @@ pub struct ServerConfig {
     pub admin_bootstrap_email: Option<String>,
     pub admin_bootstrap_password: Option<String>,
     pub admin_bootstrap_name: String,
-    pub gemini_api_keys: Vec<String>,
-    pub gemini_model: String,
     pub rate_limit_rpm: u32,
     pub ws_reconnect_grace_secs: u64,
 }
@@ -92,22 +90,6 @@ impl ServerConfig {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "ELEMENTA Super Admin".to_string());
 
-        let gemini_api_keys = std::env::var("GEMINI_API_KEYS")
-            .ok()
-            .map(|raw| {
-                raw.split(';')
-                    .map(|k| k.trim().to_string())
-                    .filter(|k| !k.is_empty())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-
-        let gemini_model = std::env::var("GEMINI_MODEL")
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "gemini-2.0-flash".to_string());
-
         let rate_limit_rpm = std::env::var("RATE_LIMIT_RPM")
             .ok()
             .and_then(|s| s.trim().parse::<u32>().ok())
@@ -132,8 +114,6 @@ impl ServerConfig {
             admin_bootstrap_email,
             admin_bootstrap_password,
             admin_bootstrap_name,
-            gemini_api_keys,
-            gemini_model,
             rate_limit_rpm,
             ws_reconnect_grace_secs,
         }
@@ -158,8 +138,6 @@ impl ServerConfig {
             admin_bootstrap_email: admin_email,
             admin_bootstrap_password: admin_password,
             admin_bootstrap_name: "Test Super Admin".to_string(),
-            gemini_api_keys: Vec::new(),
-            gemini_model: "gemini-2.0-flash".to_string(),
             rate_limit_rpm: 10_000,
             ws_reconnect_grace_secs: 30,
         }

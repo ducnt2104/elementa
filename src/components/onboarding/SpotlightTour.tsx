@@ -72,7 +72,7 @@ const DEFAULT_TOUR_STEPS: TourStep[] = [
     id: 'step_knowledge_lab',
     targetSelector: '[data-tour="knowledge-lab"]',
     title: '5. Phòng Thí Nghiệm & Bảng Tuần Hoàn',
-    content: 'Tra cứu 118 nguyên tố, sử dụng máy tính dung dịch & pH, và tự thiết kế kỹ năng nguyên tố tại Xưởng Sáng Tạo dưới sự thẩm định của AI Guardrails.',
+    content: 'Tra cứu 118 nguyên tố, mô hình nguyên tử 3D, phản ứng cân bằng, và tài liệu chuẩn hóa theo chương trình GDPT 2018.',
     icon: <BookOpen className="w-5 h-5 text-yellow-400" />,
     positionPreference: 'top'
   },
@@ -171,47 +171,59 @@ export const SpotlightTour: React.FC<SpotlightTourProps> = ({
     onClose();
   };
 
-  // Compute tooltip coordinates dynamically
+  // Compute tooltip coordinates dynamically with strict mobile viewport clamping
   const getTooltipStyle = (): React.CSSProperties => {
+    const safeWidth = Math.min(340, Math.max(260, window.innerWidth - 24));
     if (!targetRect) {
-      // Centered fallback
+      // Centered fallback, strictly clamped inside mobile viewport
       return {
         top: '50%',
         left: '50%',
         transform: 'translate(-50%, -50%)',
-        position: 'fixed'
+        position: 'fixed',
+        width: 'min(340px, calc(100vw - 24px))',
+        maxWidth: 'calc(100vw - 24px)',
+        maxHeight: 'calc(100dvh - 32px)',
+        overflowY: 'auto',
+        backgroundColor: '#0E1627',
       };
     }
 
-    const margin = 16;
-    const tooltipWidth = 360;
-    const tooltipHeight = 220;
+    const margin = 14;
+    const tooltipWidth = safeWidth;
+    const tooltipHeight = 230;
 
     let top = targetRect.bottom + margin;
     let left = targetRect.left + (targetRect.width - tooltipWidth) / 2;
 
     // Check bottom overflow
     if (top + tooltipHeight > window.innerHeight - 20) {
-      // Place above target
-      top = Math.max(20, targetRect.top - tooltipHeight - margin);
+      top = Math.max(16, targetRect.top - tooltipHeight - margin);
+    }
+    if (top + tooltipHeight > window.innerHeight - 16) {
+      top = Math.max(16, window.innerHeight - tooltipHeight - 16);
     }
 
     // Check horizontal bounds
-    if (left < 16) left = 16;
-    if (left + tooltipWidth > window.innerWidth - 16) {
-      left = window.innerWidth - tooltipWidth - 16;
+    if (left < 12) left = 12;
+    if (left + tooltipWidth > window.innerWidth - 12) {
+      left = Math.max(12, window.innerWidth - tooltipWidth - 12);
     }
 
     return {
       top: `${top}px`,
       left: `${left}px`,
       position: 'fixed',
-      width: `${tooltipWidth}px`
+      width: `${tooltipWidth}px`,
+      maxWidth: 'calc(100vw - 24px)',
+      maxHeight: 'calc(100dvh - 32px)',
+      overflowY: 'auto',
+      backgroundColor: '#0E1627',
     };
   };
 
   return (
-    <div className="fixed inset-0 z-[9999] pointer-events-auto select-none animate-fadeIn">
+    <div className="fixed inset-0 z-[9999] pointer-events-auto select-none">
       {/* Dark Backdrop SVG Mask */}
       <svg className="fixed inset-0 w-full h-full pointer-events-none">
         <defs>
@@ -232,13 +244,13 @@ export const SpotlightTour: React.FC<SpotlightTourProps> = ({
           </mask>
         </defs>
 
-        {/* Semi-transparent dark overlay through the mask */}
+        {/* Crisp dark overlay through the mask */}
         <rect
           x="0"
           y="0"
           width="100%"
           height="100%"
-          fill="rgba(4, 7, 16, 0.82)"
+          fill="rgba(4, 7, 16, 0.88)"
           mask="url(#spotlight-mask)"
         />
       </svg>
@@ -257,11 +269,11 @@ export const SpotlightTour: React.FC<SpotlightTourProps> = ({
         />
       )}
 
-      {/* Floating Interactive Tooltip */}
+      {/* Floating Interactive Tooltip — crisp opaque surface */}
       <div
         ref={tooltipRef}
         style={getTooltipStyle()}
-        className="bg-navy/95 border border-cyan-ion/60 rounded-2xl p-5 shadow-2xl backdrop-blur-md text-ivory flex flex-col gap-3 transition-all duration-200"
+        className="bg-[#0E1627] border border-cyan-400/75 rounded-2xl p-4 sm:p-5 shadow-[0_24px_80px_rgba(0,0,0,0.92)] text-ivory flex flex-col gap-3 box-border opacity-100"
       >
         {/* Header with Step indicator */}
         <div className="flex items-center justify-between border-b border-navy-light/60 pb-2.5">

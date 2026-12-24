@@ -9,6 +9,7 @@ use chrono::Utc;
 use elementa_core::cards::{card_by_id, preset_decks};
 use elementa_core::economy::{
     open_booster_pack, rank_for_elo, shop_catalog, BoosterDropRates, Currency, ShopCategory,
+    LEGENDARY_PITY_THRESHOLD,
 };
 use elementa_core::tcg::STANDARD_DECK_SIZE;
 use serde::Deserialize;
@@ -28,36 +29,73 @@ pub struct ShopBuyRequest {
 
 pub async fn shop_buy(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    AuthUser(auth_user): AuthUser,
     Json(req): Json<ShopBuyRequest>,
 ) -> AppResult<Json<Value>> {
-    let item = shop_catalog()
-        .iter()
-        .find(|i| i.id == req.item_id)
-        .ok_or_else(|| AppError::not_found(format!("Shop item '{}' not found", req.item_id)))?;
+    // Per-user atomic lock prevents race conditions on concurrent shop purchases
+    let _lock = state.acquire_user_economy_lock(&auth_user.id).await;
+    let user = state
+        .store
+        .get_user_by_id(&auth_user.id)
+        .await?
+        .ok_or_else(|| AppError::not_found("User not found"))?;
 
     let qty = req.quantity.unwrap_or(1).clamp(1, 20);
-    if item.category != ShopCategory::BoosterPack && qty > 1 {
+    let runtime_cfg = state.get_runtime_config().await?;
+
+    // Resolve item from deterministic catalog OR Live-Ops `shop_items` collection
+    let (item_id, is_pack, base_price, currency, item_json) = if let Some(item) =
+        shop_catalog().iter().find(|i| i.id == req.item_id)
+    {
+        (
+            item.id.to_string(),
+            item.category == ShopCategory::BoosterPack,
+            item.price,
+            item.currency,
+            serde_json::to_value(item).unwrap_or_default(),
+        )
+    } else if let Some(live) = state
+        .store
+        .list_live_shop_items()
+        .await?
+        .into_iter()
+        .find(|i| i.id == req.item_id && i.active)
+    {
+        let cur = match live.currency.as_str() {
+            "QuantumCrystals" | "ATM" => Currency::QuantumCrystals,
+            "AtomDust" | "DUST" => Currency::AtomDust,
+            _ => Currency::Atoms,
+        };
+        let is_bp = live.category.eq_ignore_ascii_case("BoosterPack");
+        let val = serde_json::to_value(&live).unwrap_or_default();
+        (live.id, is_bp, live.price, cur, val)
+    } else {
+        return Err(AppError::not_found(format!(
+            "Shop item '{}' not found",
+            req.item_id
+        )));
+    };
+
+    if !is_pack && qty > 1 {
         return Err(AppError::bad_request(
             "Cosmetic items can only be purchased once",
         ));
     }
-    if item.category != ShopCategory::BoosterPack && user.owned_items.contains(&req.item_id) {
+    if !is_pack && user.owned_items.contains(&item_id) {
         return Err(AppError::conflict(
             "ITEM_ALREADY_OWNED",
-            format!("You already own '{}'", item.id),
+            format!("You already own '{item_id}'"),
         ));
     }
 
-    let runtime_cfg = state.get_runtime_config().await?;
     let unit_price = runtime_cfg
         .shop_price_overrides
-        .get(item.id)
+        .get(&item_id)
         .copied()
-        .unwrap_or(item.price);
+        .unwrap_or(base_price);
     let total_cost = i64::from(unit_price) * i64::from(qty);
 
-    let (delta_elc, delta_atm, delta_dust) = match item.currency {
+    let (delta_elc, delta_atm, delta_dust) = match currency {
         Currency::Atoms => (-total_cost, 0, 0),
         Currency::QuantumCrystals => (0, -total_cost, 0),
         Currency::AtomDust => (0, 0, -total_cost),
@@ -66,12 +104,12 @@ pub async fn shop_buy(
     let idem = req
         .idempotency_key
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| format!("shop_buy:{}:{}:{}", user.id, item.id, uuid::Uuid::new_v4()));
+        .unwrap_or_else(|| format!("shop_buy:{}:{}:{}", user.id, item_id, uuid::Uuid::new_v4()));
 
-    let add_items = if item.category == ShopCategory::BoosterPack {
+    let add_items = if is_pack {
         Vec::new()
     } else {
-        vec![item.id.to_string()]
+        vec![item_id.clone()]
     };
 
     let result = state
@@ -88,14 +126,15 @@ pub async fn shop_buy(
             add_items,
             remove_items: Vec::new(),
             set_pity_counter: None,
+            set_pack_pity: None,
             add_xp: 0,
-            ref_id: Some(item.id.to_string()),
-            note: format!("Purchased {} x{}", item.id, qty),
+            ref_id: Some(item_id.clone()),
+            note: format!("Purchased {item_id} x{qty}"),
         })
         .await?;
 
     Ok(Json(json!({
-        "item": item,
+        "item": item_json,
         "quantity": qty,
         "total_cost": total_cost,
         "idempotent_replay": result.idempotent_replay,
@@ -105,7 +144,7 @@ pub async fn shop_buy(
 }
 
 // ============================================================================
-// OPEN BOOSTER PACK (SERVER-SIDE RNG + 10-PACK LEGENDARY PITY + DUPLICATE DUST)
+// OPEN BOOSTER PACK (LOCKED + PER-PACK PITY + FAKE-OUT UPGRADE + DUPLICATE SHARDS)
 // ============================================================================
 
 #[derive(Debug, Deserialize)]
@@ -117,9 +156,17 @@ pub struct OpenPackRequest {
 
 pub async fn open_pack(
     State(state): State<AppState>,
-    AuthUser(user): AuthUser,
+    AuthUser(auth_user): AuthUser,
     Json(req): Json<OpenPackRequest>,
 ) -> AppResult<Json<Value>> {
+    // Per-user atomic lock guarantees pity & currency deductions never race concurrently
+    let _lock = state.acquire_user_economy_lock(&auth_user.id).await;
+    let user = state
+        .store
+        .get_user_by_id(&auth_user.id)
+        .await?
+        .ok_or_else(|| AppError::not_found("User not found"))?;
+
     let item = shop_catalog()
         .iter()
         .find(|i| i.id == req.pack_id && i.category == ShopCategory::BoosterPack)
@@ -142,31 +189,51 @@ pub async fn open_pack(
         Currency::AtomDust => (0, 0, -total_cost),
     };
 
-    let rates = if item.id == "pack_quantum_premium" {
-        BoosterDropRates::QUANTUM_PREMIUM
-    } else if item.id == "pack_nonmetal_reactions" {
-        BoosterDropRates::NONMETAL_REACTIONS
-    } else {
-        runtime_cfg
-            .booster_rate_override
-            .unwrap_or_else(|| BoosterDropRates::for_pack_id(item.id))
-    };
+    let rates = runtime_cfg
+        .pack_rate_overrides
+        .get(item.id)
+        .copied()
+        .or_else(|| {
+            if item.id == "pack_quantum_premium" {
+                Some(BoosterDropRates::QUANTUM_PREMIUM)
+            } else if item.id == "pack_nonmetal_reactions" {
+                Some(BoosterDropRates::NONMETAL_REACTIONS)
+            } else {
+                runtime_cfg.booster_rate_override
+            }
+        })
+        .unwrap_or_else(|| BoosterDropRates::for_pack_id(item.id));
 
-    let mut pity = user.pity_counter;
+    let mut pity = user
+        .pack_pity_counters
+        .get(item.id)
+        .copied()
+        .unwrap_or(user.pity_counter);
     let mut temp_owned = user.owned_cards.clone();
     let mut cards_to_add: HashMap<String, u32> = HashMap::new();
     let mut duplicate_dust_gained: i64 = 0;
+    let mut duplicate_conversions: Vec<Value> = Vec::new();
+    let mut any_fake_out_upgrade = false;
     let mut pack_results = Vec::with_capacity(count as usize);
 
     for _ in 0..count {
         let seed: u64 = rand::random();
         let opened = open_booster_pack(item.id, rates, pity, seed);
         pity = opened.new_pity_counter;
+        if opened.fake_out_upgrade {
+            any_fake_out_upgrade = true;
+        }
 
         for (cid, rarity) in opened.cards.iter().zip(opened.rarities.iter()) {
             let owned_now = temp_owned.get(cid).copied().unwrap_or(0);
             if owned_now >= 3 {
-                duplicate_dust_gained += i64::from(rarity.disenchant_dust_yield());
+                let shards = i64::from(rarity.disenchant_dust_yield());
+                duplicate_dust_gained += shards;
+                duplicate_conversions.push(json!({
+                    "card_id": cid,
+                    "rarity": rarity,
+                    "shards_gained": shards,
+                }));
             } else {
                 *temp_owned.entry(cid.clone()).or_insert(0) += 1;
                 *cards_to_add.entry(cid.clone()).or_insert(0) += 1;
@@ -194,6 +261,7 @@ pub async fn open_pack(
             add_items: Vec::new(),
             remove_items: Vec::new(),
             set_pity_counter: Some(pity),
+            set_pack_pity: Some((item.id.to_string(), pity)),
             add_xp: u64::from(count) * 15,
             ref_id: Some(item.id.to_string()),
             note: format!("Opened {} x{}", item.id, count),
@@ -204,11 +272,56 @@ pub async fn open_pack(
         "pack_id": item.id,
         "count": count,
         "packs": pack_results,
+        "fakeOutUpgrade": any_fake_out_upgrade,
+        "fake_out_upgrade": any_fake_out_upgrade,
         "duplicate_dust_gained": duplicate_dust_gained,
-        "pity_counter": res.user.pity_counter,
+        "duplicate_shards_gained": duplicate_dust_gained,
+        "duplicate_conversions": duplicate_conversions,
+        "pity_counter": pity,
+        "pity_threshold": LEGENDARY_PITY_THRESHOLD,
+        "pack_pity_counters": res.user.pack_pity_counters,
+        "drop_rates_used": rates,
         "idempotent_replay": res.idempotent_replay,
         "transaction": res.transaction,
         "user": res.user.to_public(),
+    })))
+}
+
+/// Transparent Pity Counter & Live Drop Rate Disclosure per Booster Pack/Banner.
+pub async fn get_pity_status(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> AppResult<Json<Value>> {
+    let runtime_cfg = state.get_runtime_config().await?;
+    let packs: Vec<Value> = shop_catalog()
+        .iter()
+        .filter(|i| i.category == ShopCategory::BoosterPack)
+        .map(|p| {
+            let current = user
+                .pack_pity_counters
+                .get(p.id)
+                .copied()
+                .unwrap_or(user.pity_counter);
+            let rates = runtime_cfg
+                .pack_rate_overrides
+                .get(p.id)
+                .copied()
+                .unwrap_or_else(|| BoosterDropRates::for_pack_id(p.id));
+            json!({
+                "pack_id": p.id,
+                "name_vi": p.name_vi,
+                "current_pity": current,
+                "pity_threshold": LEGENDARY_PITY_THRESHOLD,
+                "remaining_to_guarantee": LEGENDARY_PITY_THRESHOLD.saturating_sub(current),
+                "drop_rates": rates,
+            })
+        })
+        .collect();
+
+    Ok(Json(json!({
+        "global_pity_counter": user.pity_counter,
+        "pity_threshold": LEGENDARY_PITY_THRESHOLD,
+        "packs": packs,
     })))
 }
 
@@ -318,6 +431,7 @@ pub async fn craft_card(
             add_items: Vec::new(),
             remove_items: Vec::new(),
             set_pity_counter: None,
+            set_pack_pity: None,
             add_xp: 10,
             ref_id: Some(card.id.clone()),
             note: format!("Crafted card {}", card.id),
@@ -375,6 +489,7 @@ pub async fn disenchant_card(
             add_items: Vec::new(),
             remove_items: Vec::new(),
             set_pity_counter: None,
+            set_pack_pity: None,
             add_xp: 0,
             ref_id: Some(card.id.clone()),
             note: format!("Disenchanted {} x{}", card.id, qty),

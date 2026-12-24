@@ -1,8 +1,9 @@
 use crate::error::{AppError, AppResult};
 use crate::models::{
     AdminAuditLog, EconomyStats, EconomyTransaction, GiftcodeRecord, GiftcodeRedemption,
-    GlobalMail, InboxItemView, PersonalMail, RewardBundle, ServerRuntimeConfig, UserMailClaim,
-    UserRecord,
+    GlobalMail, InboxItemView, LiveCardRecord, LiveDeckRecord, LiveHeroRecord, LiveShopItemRecord,
+    MatchHistoryRecord, MatchReplayRecord, MatchSnapshotRecord, PersonalMail, RewardBundle,
+    ServerRuntimeConfig, UserMailClaim, UserRecord,
 };
 use crate::storage::{
     apply_rewards_to_user, validate_and_apply_mutation, ClaimAllResult, EconomyMutationRequest,
@@ -25,8 +26,15 @@ struct MemoryDb {
     user_mail_claims: HashSet<(String, String)>, // (user_id, mail_id)
     user_mail_claim_records: HashMap<(String, String), UserMailClaim>,
     giftcodes: HashMap<String, GiftcodeRecord>,
-    giftcode_redemptions: HashSet<(String, String)>, // (code, user_id)
+    giftcode_redemptions: HashSet<(String, String, u32)>, // (code, user_id, redemption_seq)
     giftcode_redemption_records: Vec<GiftcodeRedemption>,
+    match_snapshots: HashMap<(String, String), MatchSnapshotRecord>, // (user_id, mode)
+    match_replays: HashMap<String, MatchReplayRecord>,
+    match_history: Vec<MatchHistoryRecord>,
+    live_cards: HashMap<String, LiveCardRecord>,
+    live_decks: HashMap<String, LiveDeckRecord>,
+    live_heroes: HashMap<String, LiveHeroRecord>,
+    live_shop_items: HashMap<String, LiveShopItemRecord>,
     audit_logs: Vec<AdminAuditLog>,
     runtime_config: ServerRuntimeConfig,
 }
@@ -639,7 +647,20 @@ impl StorageBackend for MemoryStore {
                 "This giftcode has expired",
             ));
         }
-        let redeem_key = (norm.clone(), user_id.to_string());
+        let per_user_cap = gc.per_user_limit.max(1);
+        let user_used_count = db
+            .giftcode_redemption_records
+            .iter()
+            .filter(|r| r.code == norm && r.user_id == user_id)
+            .count() as u32;
+        if user_used_count >= per_user_cap {
+            return Err(AppError::conflict(
+                "GIFTCODE_ALREADY_REDEEMED",
+                "You have already reached the redemption limit for this giftcode",
+            ));
+        }
+        let next_seq = user_used_count + 1;
+        let redeem_key = (norm.clone(), user_id.to_string(), next_seq);
         if db.giftcode_redemptions.contains(&redeem_key) {
             return Err(AppError::conflict(
                 "GIFTCODE_ALREADY_REDEEMED",
@@ -662,7 +683,7 @@ impl StorageBackend for MemoryStore {
         let rewards_applied = gc.rewards.scaled(multiplier);
         apply_rewards_to_user(&mut user, &rewards_applied);
 
-        let idem = format!("giftcode:{norm}:{user_id}");
+        let idem = format!("giftcode:{norm}:{user_id}:{next_seq}");
         let tx = EconomyTransaction {
             id: uuid::Uuid::new_v4().to_string(),
             user_id: user.id.clone(),
@@ -687,6 +708,9 @@ impl StorageBackend for MemoryStore {
             id: uuid::Uuid::new_v4().to_string(),
             code: norm.clone(),
             user_id: user_id.to_string(),
+            redemption_seq: next_seq,
+            user_email: user.email.clone(),
+            display_name: user.display_name.clone(),
             redeemed_at: now,
         });
         db.users.insert(user.id.clone(), user.clone());
@@ -702,6 +726,252 @@ impl StorageBackend for MemoryStore {
         })
     }
 
+    async fn list_giftcode_redemptions(
+        &self,
+        code: &str,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<GiftcodeRedemption>, u64)> {
+        let db = self.db.lock().await;
+        let norm = code.trim().to_uppercase();
+        let mut rows: Vec<GiftcodeRedemption> = db
+            .giftcode_redemption_records
+            .iter()
+            .filter(|r| r.code == norm)
+            .cloned()
+            .collect();
+        rows.sort_by_key(|a| std::cmp::Reverse(a.redeemed_at));
+        let total = rows.len() as u64;
+        let lim = limit.clamp(1, 500) as usize;
+        let pg = page.max(1) as usize;
+        let start = (pg - 1).saturating_mul(lim);
+        Ok((rows.into_iter().skip(start).take(lim).collect(), total))
+    }
+
+    async fn list_user_transactions(
+        &self,
+        user_id: &str,
+        limit: u64,
+    ) -> AppResult<Vec<EconomyTransaction>> {
+        let db = self.db.lock().await;
+        let mut rows: Vec<EconomyTransaction> = db
+            .transactions
+            .iter()
+            .filter(|t| t.user_id == user_id)
+            .cloned()
+            .collect();
+        rows.sort_by_key(|a| std::cmp::Reverse(a.created_at));
+        rows.truncate(limit.clamp(1, 200) as usize);
+        Ok(rows)
+    }
+
+    async fn list_users_in_mmr_range(
+        &self,
+        min_mmr: u32,
+        max_mmr: Option<u32>,
+    ) -> AppResult<Vec<UserRecord>> {
+        let db = self.db.lock().await;
+        Ok(db
+            .users
+            .values()
+            .filter(|u| {
+                !u.banned
+                    && u.rank_mmr >= min_mmr
+                    && max_mmr.is_none_or(|mx| u.rank_mmr < mx)
+            })
+            .cloned()
+            .collect())
+    }
+
+    async fn save_match_snapshot(
+        &self,
+        snapshot: MatchSnapshotRecord,
+    ) -> AppResult<MatchSnapshotRecord> {
+        let mut db = self.db.lock().await;
+        let key = (snapshot.user_id.clone(), snapshot.mode.clone());
+        db.match_snapshots.insert(key, snapshot.clone());
+        Ok(snapshot)
+    }
+
+    async fn get_match_snapshot(
+        &self,
+        user_id: &str,
+        mode: Option<&str>,
+    ) -> AppResult<Option<MatchSnapshotRecord>> {
+        let db = self.db.lock().await;
+        if let Some(m) = mode {
+            return Ok(db
+                .match_snapshots
+                .get(&(user_id.to_string(), m.to_string()))
+                .cloned());
+        }
+        let latest = db
+            .match_snapshots
+            .values()
+            .filter(|s| s.user_id == user_id)
+            .max_by_key(|s| s.updated_at)
+            .cloned();
+        Ok(latest)
+    }
+
+    async fn delete_match_snapshot(&self, user_id: &str, mode: Option<&str>) -> AppResult<u64> {
+        let mut db = self.db.lock().await;
+        let before = db.match_snapshots.len();
+        if let Some(m) = mode {
+            db.match_snapshots
+                .remove(&(user_id.to_string(), m.to_string()));
+        } else {
+            db.match_snapshots.retain(|(uid, _), _| uid != user_id);
+        }
+        Ok((before - db.match_snapshots.len()) as u64)
+    }
+
+    async fn save_match_replay(
+        &self,
+        replay: MatchReplayRecord,
+    ) -> AppResult<MatchReplayRecord> {
+        let mut db = self.db.lock().await;
+        db.match_replays.insert(replay.id.clone(), replay.clone());
+        Ok(replay)
+    }
+
+    async fn list_match_replays(
+        &self,
+        user_id: Option<&str>,
+        mode: Option<&str>,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<MatchReplayRecord>, u64)> {
+        let db = self.db.lock().await;
+        let mut rows: Vec<MatchReplayRecord> = db
+            .match_replays
+            .values()
+            .filter(|r| {
+                user_id.is_none_or(|uid| r.user_id == uid)
+                    && mode.is_none_or(|m| r.mode.eq_ignore_ascii_case(m))
+            })
+            .cloned()
+            .collect();
+        rows.sort_by_key(|a| std::cmp::Reverse(a.created_at));
+        let total = rows.len() as u64;
+        let lim = limit.clamp(1, 100) as usize;
+        let pg = page.max(1) as usize;
+        let start = (pg - 1).saturating_mul(lim);
+        Ok((rows.into_iter().skip(start).take(lim).collect(), total))
+    }
+
+    async fn get_match_replay(&self, replay_id: &str) -> AppResult<Option<MatchReplayRecord>> {
+        let db = self.db.lock().await;
+        Ok(db.match_replays.get(replay_id).cloned())
+    }
+
+    async fn delete_match_replay(&self, replay_id: &str, user_id: &str) -> AppResult<bool> {
+        let mut db = self.db.lock().await;
+        if let Some(existing) = db.match_replays.get(replay_id) {
+            if existing.user_id != user_id {
+                return Err(AppError::forbidden("Cannot delete another player's replay"));
+            }
+            db.match_replays.remove(replay_id);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    async fn record_match_history(&self, record: MatchHistoryRecord) -> AppResult<()> {
+        let mut db = self.db.lock().await;
+        db.match_history.push(record);
+        Ok(())
+    }
+
+    async fn list_match_history(
+        &self,
+        user_id: &str,
+        limit: u64,
+    ) -> AppResult<Vec<MatchHistoryRecord>> {
+        let db = self.db.lock().await;
+        let mut rows: Vec<MatchHistoryRecord> = db
+            .match_history
+            .iter()
+            .filter(|m| m.player_ids.iter().any(|p| p == user_id))
+            .cloned()
+            .collect();
+        rows.sort_by_key(|a| std::cmp::Reverse(a.ended_at));
+        rows.truncate(limit.clamp(1, 100) as usize);
+        Ok(rows)
+    }
+
+    async fn list_live_cards(&self) -> AppResult<Vec<LiveCardRecord>> {
+        let db = self.db.lock().await;
+        let mut out: Vec<_> = db.live_cards.values().cloned().collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(out)
+    }
+
+    async fn upsert_live_card(&self, card: LiveCardRecord) -> AppResult<LiveCardRecord> {
+        let mut db = self.db.lock().await;
+        db.live_cards.insert(card.id.clone(), card.clone());
+        Ok(card)
+    }
+
+    async fn delete_live_card(&self, card_id: &str) -> AppResult<bool> {
+        let mut db = self.db.lock().await;
+        Ok(db.live_cards.remove(card_id).is_some())
+    }
+
+    async fn list_live_decks(&self) -> AppResult<Vec<LiveDeckRecord>> {
+        let db = self.db.lock().await;
+        let mut out: Vec<_> = db.live_decks.values().cloned().collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(out)
+    }
+
+    async fn upsert_live_deck(&self, deck: LiveDeckRecord) -> AppResult<LiveDeckRecord> {
+        let mut db = self.db.lock().await;
+        db.live_decks.insert(deck.id.clone(), deck.clone());
+        Ok(deck)
+    }
+
+    async fn delete_live_deck(&self, deck_id: &str) -> AppResult<bool> {
+        let mut db = self.db.lock().await;
+        Ok(db.live_decks.remove(deck_id).is_some())
+    }
+
+    async fn list_live_heroes(&self) -> AppResult<Vec<LiveHeroRecord>> {
+        let db = self.db.lock().await;
+        let mut out: Vec<_> = db.live_heroes.values().cloned().collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(out)
+    }
+
+    async fn upsert_live_hero(&self, hero: LiveHeroRecord) -> AppResult<LiveHeroRecord> {
+        let mut db = self.db.lock().await;
+        db.live_heroes.insert(hero.id.clone(), hero.clone());
+        Ok(hero)
+    }
+
+    async fn delete_live_hero(&self, hero_id: &str) -> AppResult<bool> {
+        let mut db = self.db.lock().await;
+        Ok(db.live_heroes.remove(hero_id).is_some())
+    }
+
+    async fn list_live_shop_items(&self) -> AppResult<Vec<LiveShopItemRecord>> {
+        let db = self.db.lock().await;
+        let mut out: Vec<_> = db.live_shop_items.values().cloned().collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(out)
+    }
+
+    async fn upsert_live_shop_item(&self, item: LiveShopItemRecord) -> AppResult<LiveShopItemRecord> {
+        let mut db = self.db.lock().await;
+        db.live_shop_items.insert(item.id.clone(), item.clone());
+        Ok(item)
+    }
+
+    async fn delete_live_shop_item(&self, item_id: &str) -> AppResult<bool> {
+        let mut db = self.db.lock().await;
+        Ok(db.live_shop_items.remove(item_id).is_some())
+    }
+
     async fn append_audit_log(&self, log: AdminAuditLog) -> AppResult<()> {
         let mut db = self.db.lock().await;
         db.audit_logs.push(log);
@@ -709,8 +979,37 @@ impl StorageBackend for MemoryStore {
     }
 
     async fn list_audit_logs(&self, page: u64, limit: u64) -> AppResult<(Vec<AdminAuditLog>, u64)> {
+        self.list_audit_logs_filtered(None, None, page, limit).await
+    }
+
+    async fn list_audit_logs_filtered(
+        &self,
+        action_filter: Option<&str>,
+        actor_filter: Option<&str>,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<AdminAuditLog>, u64)> {
         let db = self.db.lock().await;
-        let mut logs = db.audit_logs.clone();
+        let act_q = action_filter
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        let actor_q = actor_filter
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty());
+        let mut logs: Vec<AdminAuditLog> = db
+            .audit_logs
+            .iter()
+            .filter(|l| {
+                act_q
+                    .as_deref()
+                    .is_none_or(|q| l.action.to_ascii_lowercase().contains(q))
+                    && actor_q.as_deref().is_none_or(|q| {
+                        l.actor_email.to_ascii_lowercase().contains(q)
+                            || l.actor_id.to_ascii_lowercase().contains(q)
+                    })
+            })
+            .cloned()
+            .collect();
         logs.sort_by_key(|a| std::cmp::Reverse(a.created_at));
         let total = logs.len() as u64;
         let lim = limit.clamp(1, 200) as usize;

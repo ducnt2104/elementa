@@ -9,15 +9,49 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
-/// TCG AI Bot difficulty levels.
+/// 4-Level TCG AI Bot difficulty levels (`Novice`/Easy, `Chemist`/Medium, `Professor`/Hard, `Master`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AiDifficulty {
-    /// Plays legal affordable cards with noisy heuristic (suitable for beginners).
+    /// Level 1 (Dễ): Plays legal affordable cards with noisy heuristic (suitable for beginners).
+    #[serde(alias = "Easy", alias = "easy", alias = "novice")]
     Novice,
-    /// Evaluates reaction combos, favorable trades, and Valence Boost cleanly (1-ply lookahead).
+    /// Level 2 (Trung bình): Evaluates reaction combos, favorable trades, and Valence Boost cleanly (1-ply lookahead).
+    #[serde(alias = "Medium", alias = "medium", alias = "chemist")]
     Chemist,
-    /// Runs 2-ply minimax with reaction-combo bonus, Fusion priority, and board tempo evaluation.
+    /// Level 3 (Khó): Runs 2-ply minimax with reaction-combo bonus, Fusion priority, and board tempo evaluation.
+    #[serde(alias = "Hard", alias = "hard", alias = "professor")]
     Professor,
+    /// Level 4 (Cao thủ): Deep lethal-aware 2-ply minimax with wide beam, chain/reaction maximization, and optimal trade pruning.
+    #[serde(alias = "master", alias = "Grandmaster", alias = "grandmaster")]
+    Master,
+}
+
+impl AiDifficulty {
+    pub const EASY: Self = Self::Novice;
+    pub const MEDIUM: Self = Self::Chemist;
+    pub const HARD: Self = Self::Professor;
+    pub const MASTER: Self = Self::Master;
+
+    pub fn parse_str(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "novice" | "easy" | "beginner" | "de" | "1" => Ok(Self::Novice),
+            "chemist" | "medium" | "normal" | "trung_binh" | "2" => Ok(Self::Chemist),
+            "professor" | "hard" | "expert" | "kho" | "3" => Ok(Self::Professor),
+            "master" | "grandmaster" | "cao_thu" | "4" => Ok(Self::Master),
+            other => Err(format!(
+                "Unknown AI difficulty '{other}'. Expected Easy/Novice, Medium/Chemist, Hard/Professor, or Master."
+            )),
+        }
+    }
+
+    pub fn level(self) -> u8 {
+        match self {
+            Self::Novice => 1,
+            Self::Chemist => 2,
+            Self::Professor => 3,
+            Self::Master => 4,
+        }
+    }
 }
 
 /// Enumerate all legal candidate actions for `player` in the given match state.
@@ -287,19 +321,28 @@ pub fn choose_tcg_ai_action(
             }
             best_action
         }
-        AiDifficulty::Professor => {
-            // 2-ply minimax + reaction-combo lookahead (capped branching for <2ms latency)
+        AiDifficulty::Professor | AiDifficulty::Master => {
+            let is_master = matches!(difficulty, AiDifficulty::Master);
+            let beam_width = if is_master { 14 } else { 8 };
+            let ply2_cap = if is_master { 10 } else { 6 };
+            let combo_mult = if is_master { 160 } else { 120 };
+
+            // 2-ply minimax + reaction-combo lookahead (capped branching for <3ms latency)
             let mut scored: Vec<(TcgAction, i32, TcgMatchState)> = Vec::new();
             for action in candidates {
                 let mut sim = state.clone();
                 if let Ok(out) = sim.apply_action(player, action.clone()) {
-                    let combo_bonus = out.reactions_triggered.len() as i32 * 120;
+                    // Master immediately locks onto guaranteed lethal lines
+                    if is_master && sim.winner == Some(player) {
+                        return action;
+                    }
+                    let combo_bonus = out.reactions_triggered.len() as i32 * combo_mult;
                     let immediate = evaluate_state(&sim, player) + combo_bonus;
                     scored.push((action, immediate, sim));
                 }
             }
             scored.sort_by_key(|a| std::cmp::Reverse(a.1));
-            scored.truncate(8); // Beam width 8 for fast deterministic 2-ply search
+            scored.truncate(beam_width);
 
             let mut best_action = TcgAction::EndTurn;
             let mut best_val = i32::MIN;
@@ -320,7 +363,7 @@ pub fn choose_tcg_ai_action(
                     i32::MAX
                 };
 
-                for a2 in ply2_actions.into_iter().take(6) {
+                for a2 in ply2_actions.into_iter().take(ply2_cap) {
                     let mut sim2 = sim1.clone();
                     if let Ok(out2) = sim2.apply_action(next_actor, a2) {
                         let rx2 = out2.reactions_triggered.len() as i32 * 90;
@@ -338,6 +381,8 @@ pub fn choose_tcg_ai_action(
 
                 let final_val = if ply2_val == i32::MIN || ply2_val == i32::MAX {
                     immediate
+                } else if is_master {
+                    (immediate + ply2_val * 3) / 4
                 } else {
                     (immediate + ply2_val * 2) / 3
                 };

@@ -107,9 +107,9 @@ export function wasm_get_tower_floors(): string;
 export function wasm_moba_buy_item(state_json: string, hero_id: string, item_id: string): string;
 
 /**
- * Cast a mounted Card-Forged Q/W/E/R skill toward `(tx, ty)` inside MOBA 2.5D.
+ * Calculate MOBA inter-hero/skill elemental reaction damage, CC, equation, and VFX tag.
  */
-export function wasm_moba_cast_forged_skill(state_json: string, hero_id: string, slot: string, tx: number, ty: number): string;
+export function wasm_moba_calculate_reaction(input_json: string): string;
 
 /**
  * Cast a MOBA Summoner Spell (`Flash`, `Heal`, `Cleanse`, `Smite`, `Ignite`) toward `(tx, ty)`.
@@ -118,11 +118,14 @@ export function wasm_moba_cast_forged_skill(state_json: string, hero_id: string,
 export function wasm_moba_cast_summoner(state_json: string, hero_id: string, spell: string, tx: number, ty: number): string;
 
 /**
- * Mount a Card-Forged `CompiledSkillLoadout` onto `hero_id` inside a serialized `MobaMatchState`.
- * Accepts either `{ "loadout": <CompiledSkillLoadout>, "owned_cards": [...] }` or a bare
- * `<CompiledSkillLoadout>` (for offline sandbox testing where loadout cards are assumed owned).
+ * Batch MOBA circle & swept-segment collision detector running off-thread in WASM.
  */
-export function wasm_moba_equip_loadout(state_json: string, hero_id: string, loadout_json: string): string;
+export function wasm_moba_check_collisions(input_json: string): string;
+
+/**
+ * Evaluate MOBA skill range, Circle/Line/Cone telegraph inclusion, and predicted damage.
+ */
+export function wasm_moba_evaluate_skill_range(input_json: string): string;
 
 /**
  * Deterministic 8-directional corner-safe A* pathfinding on a serialized `NavGrid`.
@@ -155,29 +158,15 @@ export function wasm_moba_step(state_json: string, input_json: string, dt: numbe
 export function wasm_resolve_reaction(actor_symbol: string, target_status: string): string;
 
 /**
- * List all chemically compatible, player-owned cards forgeable into MOBA skills for `hero_element`.
- */
-export function wasm_synergy_compatible_cards(hero_element: string, owned_cards_json: string): string;
-
-/**
- * Compile a player-owned TCG card into a Balance-Guarded MOBA skill for `slot` (`Q`/`W`/`E`/`R`).
- */
-export function wasm_synergy_compile_skill(hero_element: string, slot: string, card_id: string, owned_cards_json: string): string;
-
-/**
- * Return all 12 strictly unique default MOBA Champion Kits (1 Passive + Q/W/E/R each).
- */
-export function wasm_synergy_hero_kits(): string;
-
-/**
  * Return the Shared Element Mastery Lv.1–10 cross-mode unlock table.
  */
 export function wasm_synergy_mastery_table(): string;
 
 /**
- * Return all 117 unique Card-to-MOBA Skill Blueprints across Spells, Traps, Fields, and Fusions.
+ * Compute full bidirectional Cross-Mode Synergy unlocks (MOBA Heroes, Passives, Skins + Mastery rewards)
+ * from owned card count map (`{"elem_011_na": 3}`) and mastery XP map (`{"Na": 1600}`).
  */
-export function wasm_synergy_skill_blueprints(): string;
+export function wasm_synergy_status(owned_counts_json: string, mastery_xp_json: string): string;
 
 /**
  * Compute all MOBA Hero IDs automatically unlocked from a player's owned Element cards JSON array.
@@ -185,13 +174,7 @@ export function wasm_synergy_skill_blueprints(): string;
 export function wasm_synergy_unlocked_heroes(owned_cards_json: string): string;
 
 /**
- * Strictly validate a custom Hero `CompiledSkillLoadout` JSON against ownership,
- * chemical compatibility, duplicate-card rules, and Balance Guard slot Power Budgets.
- */
-export function wasm_synergy_validate_loadout(hero_id: string, loadout_json: string, owned_cards_json: string): string;
-
-/**
- * Choose the next deterministic TCG AI move (`Novice` / `Chemist` / `Professor`).
+ * Choose the next deterministic TCG AI move (`Easy`/`Novice`, `Medium`/`Chemist`, `Hard`/`Professor`, `Master`).
  */
 export function wasm_tcg_ai_choose_move(state_json: string, difficulty: string): string;
 
@@ -208,16 +191,22 @@ export function wasm_tcg_apply_action(state_json: string, action_json: string): 
 export function wasm_tcg_new_match(config_json: string): string;
 
 /**
+ * Validate Spell Speed progression (`SS1 -> SS2 -> SS3`) and resolve a TCG chain in strict LIFO order,
+ * automatically checking chemical reactions between adjacent active links.
+ */
+export function wasm_tcg_resolve_chain(chain_json: string): string;
+
+/**
  * Generate a deterministic Roguelike Lab Tower floor (`1..=15`) with boss metadata,
  * initialized TCG match state, and deterministic post-victory 1-of-3 relic/card draft preview.
  */
 export function wasm_tcg_tower_floor(floor: number, seed: bigint): string;
 
 /**
- * Validate a custom/AI-generated Hero Forge blueprint JSON against strict stat bounds,
- * real periodic element check, power budget cap, and XSS/script safety rules.
+ * Validate whether a JSON array of reactant symbols/formulas triggers a real stoichiometrically
+ * balanced reaction from `elementa-core`'s chemistry engine.
  */
-export function wasm_validate_hero_forge(blueprint_json: string): string;
+export function wasm_validate_chemical_reaction(reactants_json: string, field_condition: string): string;
 
 /**
  * Compute multi-segment serpentine spine kinematics (centerline, heading angle,
@@ -256,26 +245,24 @@ export interface InitOutput {
     readonly wasm_get_shop_catalog: (a: number) => void;
     readonly wasm_get_tower_floors: (a: number) => void;
     readonly wasm_moba_buy_item: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
-    readonly wasm_moba_cast_forged_skill: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
+    readonly wasm_moba_calculate_reaction: (a: number, b: number, c: number) => void;
     readonly wasm_moba_cast_summoner: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
-    readonly wasm_moba_equip_loadout: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly wasm_moba_check_collisions: (a: number, b: number, c: number) => void;
+    readonly wasm_moba_evaluate_skill_range: (a: number, b: number, c: number) => void;
     readonly wasm_moba_find_path: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasm_moba_new_match: (a: number, b: number, c: number, d: number, e: number, f: bigint) => void;
     readonly wasm_moba_quick_buy: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_moba_step: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly wasm_resolve_reaction: (a: number, b: number, c: number, d: number, e: number) => void;
-    readonly wasm_synergy_compatible_cards: (a: number, b: number, c: number, d: number, e: number) => void;
-    readonly wasm_synergy_compile_skill: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
-    readonly wasm_synergy_hero_kits: (a: number) => void;
     readonly wasm_synergy_mastery_table: (a: number) => void;
-    readonly wasm_synergy_skill_blueprints: (a: number) => void;
+    readonly wasm_synergy_status: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_synergy_unlocked_heroes: (a: number, b: number, c: number) => void;
-    readonly wasm_synergy_validate_loadout: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly wasm_tcg_ai_choose_move: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_tcg_apply_action: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_tcg_new_match: (a: number, b: number, c: number) => void;
+    readonly wasm_tcg_resolve_chain: (a: number, b: number, c: number) => void;
     readonly wasm_tcg_tower_floor: (a: number, b: number, c: bigint) => void;
-    readonly wasm_validate_hero_forge: (a: number, b: number, c: number) => void;
+    readonly wasm_validate_chemical_reaction: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly wasm_vfx_dragon_spine: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly wasm_vfx_electron_orbits: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;

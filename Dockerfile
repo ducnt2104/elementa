@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # ==============================================================================
-# ELEMENTA v4.0 / v4.5 — Multi-Stage Production Container (Rust Axum + WASM + SPA)
+# ELEMENTA Production — Đội ngũ DNT — Multi-Stage Production Container (Rust Axum + WASM + SPA)
 # Targets Render Docker deployment (single-port static SPA + REST API + WS Hub)
 # ==============================================================================
 

@@ -1191,30 +1191,30 @@ async fn test_progression_income_sources_flow() {
 }
 
 // ============================================================================
-// 8. HERO FORGE GRACEFUL DEGRADATION & AUDIO PROXY SSRF BLOCKING
+// 8. AI FORGE REMOVED & AUDIO PROXY SSRF BLOCKING
 // ============================================================================
 
 #[tokio::test]
-async fn test_hero_forge_graceful_503_and_audio_proxy_ssrf_blocks() {
+async fn test_ai_forge_removed_and_audio_proxy_ssrf_blocks() {
     let (app, _state, dist) = setup_test_app(None, None).await;
     let (user_token, _) =
-        register_user(&app, "forge@elementa.lab", "ForgePass123", "Forger").await;
+        register_user(&app, "audio_sec@elementa.lab", "AudioPass123", "Tester").await;
 
-    // 1. Hero Forge without GEMINI_API_KEYS returns friendly 503 HERO_FORGE_UNAVAILABLE
+    // 1. AI Hero Forge route is completely purged (must NOT return 200 or HERO_FORGE_UNAVAILABLE)
     let (st_hf, hf_body) = send_json(
         &app,
         Method::POST,
         "/api/v4/ai/hero-forge",
         Some(&user_token),
         Some(json!({
-            "prompt": "Create a Titanium Tank champion with passivation shield",
+            "prompt": "Create a Titanium Tank champion",
             "preferred_element": "Ti",
             "preferred_role": "Tank"
         })),
     )
     .await;
-    assert_eq!(st_hf, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(hf_body["code"], "HERO_FORGE_UNAVAILABLE");
+    assert_ne!(st_hf, StatusCode::OK);
+    assert_ne!(hf_body["code"], "HERO_FORGE_UNAVAILABLE");
 
     // 2. SSRF Audio Proxy blocks ALL dangerous targets
     let ssrf_targets = [
@@ -1740,76 +1740,71 @@ async fn test_v45_vault_auto_unlock_loadouts_ownership_lock_and_mastery() {
         .iter()
         .any(|h| h == "hero_ca_tank"));
 
-    // 3. Skill Loadouts Ownership Lock: trying to forge an UNOWNED card returns strictly 403 CARD_NOT_OWNED!
-    let (st_unowned, unowned_body) = send_json(
+    // 3. Cross-mode bidirectional synergy: owning 3 copies unlocks MOBA Skin, 2 copies unlocks Passive,
+    //    and MOBA Mastery milestones award Rare TCG Cards + Signature FX!
+    let _ = send_json(
         &app,
         Method::POST,
-        "/api/v4/loadouts",
+        &format!("/api/v4/admin/users/{user_id}/grant"),
+        Some(&admin_token),
+        Some(json!({
+            "action": "grant",
+            "target_type": "card",
+            "target_id": "elem_011_na",
+            "quantity": 3
+        })),
+    )
+    .await;
+
+    let (st_sync, sync_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/synergy/sync",
         Some(&user_token),
         Some(json!({
-            "hero_id": "hero_na_brawler",
-            "name": "Illegal Build",
-            "slots": [
-                { "slot": "Q", "card_id": "spell_aqua_regia" }
+            "moba_mastery_gains": [
+                { "hero_id": "hero_na_brawler", "xp": 1500 }
             ]
         })),
     )
     .await;
-    assert_eq!(st_unowned, StatusCode::FORBIDDEN, "Unowned card MUST return 403: {unowned_body}");
-    assert_eq!(unowned_body["code"], "CARD_NOT_OWNED");
+    assert_eq!(st_sync, StatusCode::OK, "synergy sync failed: {sync_body}");
+    assert_eq!(sync_body["synced"], true);
+    assert!(
+        sync_body["status"]["unlocked_passives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "passive_elem_na"),
+        "Expected passive_elem_na unlocked"
+    );
+    assert!(
+        sync_body["status"]["unlocked_skins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "skin_na_molten_knight"),
+        "Expected skin_na_molten_knight unlocked"
+    );
+    assert!(
+        !sync_body["newly_granted_cards"].as_array().unwrap().is_empty(),
+        "Expected Mastery Lv.5 to award Rare TCG card"
+    );
+    assert!(
+        !sync_body["newly_granted_fx"].as_array().unwrap().is_empty(),
+        "Expected Mastery Lv.3/5 to award Signature FX"
+    );
 
-    // 4. Save up to 3 valid Skill Loadouts for hero_na_brawler using owned starter cards (`spell_h2o`, `spell_heavy_rain_h2o`, `field_monsoon_lab`, `fusion_h2o_spirit`)
-    for i in 0..3 {
-        let (st_sv, sv_body) = send_json(
-            &app,
-            Method::POST,
-            "/api/v4/loadouts",
-            Some(&user_token),
-            Some(json!({
-                "hero_id": "hero_na_brawler",
-                "name": format!("Alkali Loadout {}", i + 1),
-                "slots": [
-                    { "slot": "Q", "card_id": "spell_h2o" },
-                    { "slot": "W", "card_id": "spell_heavy_rain_h2o" },
-                    { "slot": "E", "card_id": "field_monsoon_lab" },
-                    { "slot": "R", "card_id": "fusion_h2o_spirit" }
-                ]
-            })),
-        )
-        .await;
-        assert_eq!(st_sv, StatusCode::OK, "save loadout {} failed: {sv_body}", i + 1);
-    }
-
-    // 4th loadout exceeds max 3 per hero -> rejected!
-    let (st_4th, fourth_body) = send_json(
-        &app,
-        Method::POST,
-        "/api/v4/loadouts",
-        Some(&user_token),
-        Some(json!({
-            "hero_id": "hero_na_brawler",
-            "name": "Fourth Overflow Build",
-            "slots": [
-                { "slot": "Q", "card_id": "spell_h2o" }
-            ]
-        })),
-    )
-    .await;
-    assert_eq!(st_4th, StatusCode::BAD_REQUEST);
-    assert_eq!(fourth_body["code"], "TOO_MANY_LOADOUTS");
-
-    // GET /api/v4/loadouts?hero_id=hero_na_brawler returns all 3 saved loadouts & compatible cards
-    let (st_gl, gl_body) = send_json(
+    let (st_syn_get, syn_get_body) = send_json(
         &app,
         Method::GET,
-        "/api/v4/loadouts?hero_id=hero_na_brawler",
+        "/api/synergy/status",
         Some(&user_token),
         None,
     )
     .await;
-    assert_eq!(st_gl, StatusCode::OK);
-    assert_eq!(gl_body["loadouts"].as_array().unwrap().len(), 3);
-    assert!(!gl_body["compatible_cards"].as_array().unwrap().is_empty());
+    assert_eq!(st_syn_get, StatusCode::OK);
+    assert_eq!(syn_get_body["source"], "server");
 
     // 5. Match rewards award Shared Mastery XP (Lv.1->Lv.2+ across Duel & MOBA) visible in /api/v4/vault
     for i in 0..2 {
@@ -2151,4 +2146,297 @@ async fn test_resilient_mongodb_fallback_and_strict_mode() {
     );
 
     let _ = std::fs::remove_dir_all(dist_strict);
+}
+
+// ============================================================================
+// 13. SNAPSHOTS, REPLAYS, MATCHMAKING, PITY, BROADCAST & FULL ADMIN LIVE-OPS
+// ============================================================================
+
+#[tokio::test]
+async fn test_snapshots_replays_matchmaking_broadcast_and_admin_live_ops() {
+    let (app, _state, dist) =
+        setup_test_app(Some("super@elementa.lab"), Some("SuperPass!999")).await;
+    let (_, admin_login) = login_user(&app, "super@elementa.lab", "SuperPass!999").await;
+    let admin_token = admin_login["token"].as_str().unwrap().to_string();
+
+    let (p1_token, p1_id) =
+        register_user(&app, "player_liveops@elementa.lab", "PlayerPass123", "Khang").await;
+    let (p2_token, _) =
+        register_user(&app, "player_friend@elementa.lab", "PlayerPass123", "Minh").await;
+
+    // 1. Match Snapshot Save -> Restore -> Clear
+    let (st_sn, sn_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/matches/snapshot",
+        Some(&p1_token),
+        Some(json!({
+            "match_id": "tcg_snap_01",
+            "mode": "tcg",
+            "turn_or_tick": 4,
+            "state": { "lp": [6500, 5200], "phase": "Main1" }
+        })),
+    )
+    .await;
+    assert_eq!(st_sn, StatusCode::OK, "save snapshot failed: {sn_body}");
+    let (st_gn, gn_body) = send_json(
+        &app,
+        Method::GET,
+        "/api/matches/snapshot?mode=tcg",
+        Some(&p1_token),
+        None,
+    )
+    .await;
+    assert_eq!(st_gn, StatusCode::OK);
+    assert_eq!(gn_body["has_snapshot"], true);
+    assert_eq!(gn_body["snapshot"]["match_id"], "tcg_snap_01");
+    let (st_dn, _) = send_json(
+        &app,
+        Method::DELETE,
+        "/api/matches/snapshot?mode=tcg",
+        Some(&p1_token),
+        None,
+    )
+    .await;
+    assert_eq!(st_dn, StatusCode::OK);
+
+    // 2. Match Replay Save -> List -> Get -> Delete
+    let (st_rp, rp_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/matches/replays",
+        Some(&p1_token),
+        Some(json!({
+            "mode": "tcg",
+            "title": "Na + H2O Combo",
+            "opponent_name": "Bot Viện Sĩ",
+            "result": "win",
+            "duration_secs": 185,
+            "events": [{ "turn": 1, "action": "Summon Na" }]
+        })),
+    )
+    .await;
+    assert_eq!(st_rp, StatusCode::CREATED, "save replay failed: {rp_body}");
+    let replay_id = rp_body["replay"]["id"].as_str().unwrap().to_string();
+    let (st_rl, rl_body) =
+        send_json(&app, Method::GET, "/api/matches/replays", Some(&p1_token), None).await;
+    assert_eq!(st_rl, StatusCode::OK);
+    assert_eq!(rl_body["total"], 1);
+    let (st_rg, _) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/matches/replays/{replay_id}"),
+        Some(&p1_token),
+        None,
+    )
+    .await;
+    assert_eq!(st_rg, StatusCode::OK);
+    let (st_rd, _) = send_json(
+        &app,
+        Method::DELETE,
+        &format!("/api/matches/replays/{replay_id}"),
+        Some(&p1_token),
+        None,
+    )
+    .await;
+    assert_eq!(st_rd, StatusCode::OK);
+
+    // 3. Matchmaking REST: AI 4 levels (master) + Friend 6-char Custom Room
+    let (st_ai, ai_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/matches/matchmaking/start",
+        Some(&p1_token),
+        Some(json!({ "game_mode": "tcg", "queue_type": "ai", "ai_difficulty": "master" })),
+    )
+    .await;
+    assert_eq!(st_ai, StatusCode::OK, "AI matchmaking failed: {ai_body}");
+    assert_eq!(ai_body["ai_level"], 4);
+
+    let (st_rm, rm_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/matches/rooms",
+        Some(&p1_token),
+        Some(json!({ "game_mode": "tcg", "room_name": "Phòng Bạn Bè" })),
+    )
+    .await;
+    assert_eq!(st_rm, StatusCode::CREATED);
+    let room_code = rm_body["room_code"].as_str().unwrap().to_string();
+    assert_eq!(room_code.len(), 6);
+    let (st_jr, jr_body) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/matches/rooms/{room_code}/join"),
+        Some(&p2_token),
+        None,
+    )
+    .await;
+    assert_eq!(st_jr, StatusCode::OK);
+    assert_eq!(jr_body["members"].as_array().unwrap().len(), 2);
+
+    // 4. Transparent Pity Counter per pack
+    let (st_pity, pity_body) =
+        send_json(&app, Method::GET, "/api/v4/shop/pity", Some(&p1_token), None).await;
+    assert_eq!(st_pity, StatusCode::OK);
+    assert!(pity_body["packs"].as_array().unwrap().len() >= 3);
+
+    // 5. Admin Live-Ops: Inspect Player, Warn, Auto Giftcode + Redemption Report
+    let (st_insp, insp_body) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/admin/users/{p1_id}"),
+        Some(&admin_token),
+        None,
+    )
+    .await;
+    assert_eq!(st_insp, StatusCode::OK);
+    assert_eq!(insp_body["user"]["id"], p1_id);
+
+    let (st_warn, warn_body) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/admin/users/{p1_id}/warn"),
+        Some(&admin_token),
+        Some(json!({ "reason": "Nhắc nhở tuân thủ quy tắc phòng đấu", "send_mail": true })),
+    )
+    .await;
+    assert_eq!(st_warn, StatusCode::OK);
+    assert_eq!(warn_body["user"]["warnings"].as_array().unwrap().len(), 1);
+
+    let (st_gc, gc_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/admin/giftcodes",
+        Some(&admin_token),
+        Some(json!({
+            "auto_generate": true,
+            "code_length": 10,
+            "title": "Code Tự Sinh 10 Ký Tự",
+            "max_uses": 5,
+            "per_user_limit": 1,
+            "rewards": { "elc": 250, "atm": 20 }
+        })),
+    )
+    .await;
+    assert_eq!(st_gc, StatusCode::CREATED);
+    let gen_code = gc_body["giftcodes"][0]["code"].as_str().unwrap().to_string();
+    assert_eq!(gen_code.len(), 10);
+
+    let (st_rd, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/v4/giftcodes/redeem",
+        Some(&p1_token),
+        Some(json!({ "code": gen_code })),
+    )
+    .await;
+    assert_eq!(st_rd, StatusCode::OK);
+
+    let (st_rep, rep_body) = send_json(
+        &app,
+        Method::GET,
+        &format!("/api/admin/giftcodes/{gen_code}/redemptions"),
+        Some(&admin_token),
+        None,
+    )
+    .await;
+    assert_eq!(st_rep, StatusCode::OK);
+    assert_eq!(rep_body["total"], 1);
+    assert_eq!(rep_body["redemptions"][0]["user_id"], p1_id);
+
+    // 6. Live-Ops Content CRUD & Instant Balance Overrides (served with zero redeploy)
+    let (st_bal, _) = send_json(
+        &app,
+        Method::PATCH,
+        "/api/admin/balance",
+        Some(&admin_token),
+        Some(json!({
+            "card_balance_overrides": { "elem_011_na": { "atk": 2200, "hp": 1500 } },
+            "hero_balance_overrides": { "hero_na_brawler": { "max_hp": 888.0 } },
+            "pack_rate_overrides": {
+                "pack_periodic_standard": {
+                    "common_bps": 4000,
+                    "rare_bps": 3000,
+                    "epic_bps": 2000,
+                    "legendary_bps": 800,
+                    "mythic_bps": 200
+                }
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st_bal, StatusCode::OK);
+
+    let (_, cards_body) = send_json(&app, Method::GET, "/api/v4/catalog/cards", None, None).await;
+    let na_card = cards_body["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "elem_011_na")
+        .unwrap();
+    assert_eq!(na_card["atk"], 2200);
+
+    let (_, heroes_body) = send_json(&app, Method::GET, "/api/v4/catalog/heroes", None, None).await;
+    let na_hero = heroes_body["heroes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["id"] == "hero_na_brawler")
+        .unwrap();
+    assert_eq!(na_hero["max_hp"], 888.0);
+
+    // 7. Admin Metrics & Global Broadcast Banner pushed live over WebSocket
+    let addr = spawn_live_server(app.clone()).await;
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws?token={p1_token}"))
+        .await
+        .expect("WS connect for broadcast");
+    let _ = ws_wait_for_type(&mut ws, "auth_ok").await;
+
+    let (st_bc, bc_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/admin/broadcast",
+        Some(&admin_token),
+        Some(json!({
+            "message": "Sự kiện X2 Nguyên Tử bắt đầu ngay bây giờ!",
+            "severity": "event",
+            "duration_secs": 3600
+        })),
+    )
+    .await;
+    assert_eq!(st_bc, StatusCode::OK);
+    assert_eq!(bc_body["sent"], true);
+
+    let ws_banner = ws_wait_for_type(&mut ws, "broadcast_banner").await;
+    assert_eq!(
+        ws_banner["message"],
+        "Sự kiện X2 Nguyên Tử bắt đầu ngay bây giờ!"
+    );
+
+    let (st_met, met_body) =
+        send_json(&app, Method::GET, "/api/admin/metrics", Some(&admin_token), None).await;
+    assert_eq!(st_met, StatusCode::OK);
+    assert!(met_body["online_ccu"].as_u64().unwrap() >= 1);
+    assert!(met_body["api_avg_latency_ms"].is_number());
+
+    // 8. Filtered immutable Audit Logs
+    let (st_aud, aud_body) = send_json(
+        &app,
+        Method::GET,
+        "/api/admin/audit-logs?action=broadcast",
+        Some(&admin_token),
+        None,
+    )
+    .await;
+    assert_eq!(st_aud, StatusCode::OK);
+    assert!(aud_body["total"].as_u64().unwrap() >= 1);
+
+    // Non-admin strictly rejected with 403
+    let (st_forbid, _) =
+        send_json(&app, Method::GET, "/api/admin/metrics", Some(&p1_token), None).await;
+    assert_eq!(st_forbid, StatusCode::FORBIDDEN);
+
+    let _ = ws.close(None).await;
+    let _ = std::fs::remove_dir_all(dist);
 }

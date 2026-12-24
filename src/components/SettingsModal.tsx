@@ -14,7 +14,8 @@ import {
   Trash2,
   X,
   CheckCircle2,
-  Sliders
+  Sliders,
+  Gamepad2
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -22,6 +23,8 @@ interface SettingsModalProps {
   profile: PlayerProfile;
   onUpdateSettings: (newSettings: UserSettings) => void;
   onUpdateProfile: (newProfile: PlayerProfile) => void;
+  onOpenControlsEditor?: () => void;
+  onOpenAudioVfx?: () => void;
   onClose: () => void;
 }
 
@@ -30,6 +33,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   profile,
   onUpdateSettings,
   onUpdateProfile,
+  onOpenControlsEditor,
+  onOpenAudioVfx,
   onClose
 }) => {
   const [volume, setVolume] = useState(settings.volume);
@@ -228,6 +233,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             })}
           </div>
         </div>
+
+        {/* Advanced Controls & Audio/VFX Shortcuts */}
+        {(onOpenControlsEditor || onOpenAudioVfx) && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {onOpenControlsEditor && (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playUiClick();
+                  onClose();
+                  onOpenControlsEditor();
+                }}
+                className="min-h-[44px] px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-violet-500/35 text-violet-200 text-xs font-bold flex items-center justify-center gap-2 transition"
+              >
+                <Gamepad2 className="w-4 h-4 text-violet-400" />
+                <span>Tùy Chỉnh Phím &amp; HUD</span>
+              </button>
+            )}
+            {onOpenAudioVfx && (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playUiClick();
+                  onClose();
+                  onOpenAudioVfx();
+                }}
+                className="min-h-[44px] px-3 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-fuchsia-500/35 text-fuchsia-200 text-xs font-bold flex items-center justify-center gap-2 transition"
+              >
+                <Sliders className="w-4 h-4 text-fuchsia-400" />
+                <span>Âm Thanh &amp; Đồ Họa 3D</span>
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Persistence & Backup */}
         <div className="p-4 rounded-xl bg-obsidian border border-navy-light/60 space-y-3">

@@ -10,6 +10,10 @@ import { CardDetailModal } from '../cards/CardDetailModal';
 import { CardScientificInspector } from '../duel/CardScientificInspector';
 import { sound } from '../../audio/soundEngine';
 import {
+  evaluateCrossModeSynergy,
+  getCardSynergyLink,
+} from '../../domain/crossModeSynergy';
+import {
   Layers,
   Search,
   Filter,
@@ -38,6 +42,7 @@ interface TacticalCollectionTabProps {
   onNavigateToShop?: () => void;
   onNavigateToDeck?: () => void;
   onReturnToTcgMenu?: () => void;
+  onOpenControls?: () => void;
 }
 
 export const TacticalCollectionTab: React.FC<TacticalCollectionTabProps> = ({
@@ -45,9 +50,12 @@ export const TacticalCollectionTab: React.FC<TacticalCollectionTabProps> = ({
   initialViewMode = 'COLLECTION_OWNED',
   onNavigateToShop,
   onNavigateToDeck,
-  onReturnToTcgMenu
+  onReturnToTcgMenu,
+  onOpenControls
 }) => {
   const [viewMode, setViewMode] = useState<'COLLECTION_OWNED' | 'FULL_LIBRARY'>(initialViewMode);
+  const [hoverCard, setHoverCard] = useState<PlayableCardDef | null>(null);
+  const synergySummary = useMemo(() => evaluateCrossModeSynergy(profile), [profile]);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedType, setSelectedType] = useState<string>('ALL');
   const [selectedAttribute, setSelectedAttribute] = useState<string>('ALL');
@@ -400,15 +408,51 @@ export const TacticalCollectionTab: React.FC<TacticalCollectionTabProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 overflow-y-auto max-h-[580px] p-2 scrollbar-thin scrollbar-thumb-cyan-ion/40">
+            {/* Cross-Mode Synergy Banner (TCG Cards <-> MOBA Heroes, Passives & Skins) */}
+            <div className="p-2.5 rounded-xl bg-gradient-to-r from-cyan-950/60 via-indigo-950/50 to-amber-950/40 border border-cyan-500/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-cyan-400 shrink-0" />
+                <div>
+                  <span className="font-bold text-cyan-200">Liên Kết Chéo TCG ⇄ MOBA: </span>
+                  <span className="text-slate-300">
+                    Sở hữu 1/2/3 lá Nguyên tố tự động mở khóa Tướng MOBA, Nội Tại Nguyên Tố &amp; Skin độc quyền.
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 font-mono text-[11px]">
+                <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold">
+                  {synergySummary.heroesUnlockedBySynergy}/{synergySummary.totalLinkedHeroes} Tướng
+                </span>
+                <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
+                  {synergySummary.passivesUnlockedCount} Nội Tại
+                </span>
+                <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 font-bold">
+                  {synergySummary.skinsUnlockedCount} Skin
+                </span>
+                {onOpenControls && (
+                  <button
+                    type="button"
+                    onClick={onOpenControls}
+                    className="px-2.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 font-bold"
+                  >
+                    Phím &amp; HUD
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-2 overflow-y-auto max-h-[600px] p-1.5 scrollbar-thin scrollbar-thumb-cyan-ion/40">
               {paginatedCards.map((card) => {
                 const owned = collectionOwned[card.id] || 0;
                 const isFav = favorites.includes(card.id);
                 const isSelected = selectedCard?.id === card.id;
+                const synergy = getCardSynergyLink(card, profile);
 
                 return (
                   <div
                     key={card.id}
+                    onMouseEnter={() => setHoverCard(card)}
+                    onMouseLeave={() => setHoverCard(null)}
                     onClick={() => {
                       sound.playCardSelect();
                       setSelectedCard(card);
@@ -418,15 +462,25 @@ export const TacticalCollectionTab: React.FC<TacticalCollectionTabProps> = ({
                       setSelectedCard(card);
                       setIsDetailModalOpen(true);
                     }}
-                    className={`relative cursor-pointer transition-all duration-200 group flex flex-col items-center ${
+                    className={`relative cursor-pointer transition-all duration-150 group flex flex-col items-center ${
                       isSelected ? 'scale-105 z-10' : 'hover:scale-105'
                     }`}
                   >
                     <ChemicalCardView
                       card={card}
-                      size="sm"
+                      size="xs"
                       quantityOwned={owned}
                       isSelected={isSelected}
+                      customOverlayBadge={
+                        synergy ? (
+                          <span
+                            className="px-1 py-0.5 rounded bg-cyan-500/90 text-slate-950 text-[7px] font-black uppercase shadow"
+                            title={`Liên kết MOBA: ${synergy.link.skinNameVi}`}
+                          >
+                            MOBA
+                          </span>
+                        ) : undefined
+                      }
                     />
 
                     {/* Quick action overlay */}
@@ -770,6 +824,37 @@ export const TacticalCollectionTab: React.FC<TacticalCollectionTabProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Floating Hover Card Inspector Popup */}
+      {hoverCard && !isDetailModalOpen && (
+        <div className="fixed bottom-5 right-5 z-50 w-72 rounded-2xl bg-slate-950/95 border border-cyan-400/60 shadow-2xl p-3.5 pointer-events-none animate-fadeIn space-y-1.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-black text-cyan-200 truncate">{hoverCard.name}</div>
+              <div className="text-[10px] font-mono text-slate-400">
+                {hoverCard.chemicalFormula || hoverCard.cardType}
+                {hoverCard.atomicNumber ? ` • Z=${hoverCard.atomicNumber}` : ''}
+              </div>
+            </div>
+            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[10px] font-bold shrink-0">
+              M:{hoverCard.manaCost}
+            </span>
+          </div>
+          {hoverCard.atk !== undefined && (
+            <div className="flex gap-2 font-mono text-[11px] font-bold">
+              <span className="text-rose-300">ATK {hoverCard.atk}</span>
+              <span className="text-sky-300">DEF {hoverCard.def ?? 0}</span>
+              {hoverCard.level && <span className="text-amber-300">★{hoverCard.level}</span>}
+            </div>
+          )}
+          <p className="text-[11px] text-slate-200 line-clamp-3 leading-snug">{hoverCard.effectText}</p>
+          {hoverCard.relatedEquation && (
+            <div className="px-2 py-1 rounded bg-emerald-950/70 border border-emerald-500/40 font-mono text-[10px] text-emerald-300 truncate">
+              ⚗️ {hoverCard.relatedEquation}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* 3D Holographic Card Detail & Quantum Inspection Modal */}
       <CardDetailModal

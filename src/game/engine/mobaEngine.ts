@@ -20,7 +20,8 @@ import {
   MobaMatchDebrief,
   KillAnnouncement,
   AoEChemicalCategory,
-  EnvironmentalZone
+  EnvironmentalZone,
+  ActiveSkillTelegraph
 } from '../types';
 import { HEROES_CATALOG } from '../data/heroesData';
 import { CHEMICAL_ITEMS_CATALOG } from '../data/itemsData';
@@ -62,6 +63,7 @@ export class MobaEngine {
   monsters: NeutralMonsterEntity[] = [];
   projectiles: ProjectileEntity[] = [];
   aoeZones: AreaOfEffectEntity[] = [];
+  activeTelegraphs: ActiveSkillTelegraph[] = [];
   floatingTexts: FloatingCombatText[] = [];
   screenShakeTrauma: number = 0;
 
@@ -129,6 +131,7 @@ export class MobaEngine {
     this.minions = [];
     this.projectiles = [];
     this.aoeZones = [];
+    this.activeTelegraphs = [];
     this.floatingTexts = [];
     this.reactionsTriggered = [];
     this.chemicalTrapsEncountered = [];
@@ -144,8 +147,9 @@ export class MobaEngine {
     this.waveCounter = 0;
     this.minionWaveTimer = 4;
 
-    // Reset Turrets & Cores & Monsters
-    this.turrets = INITIAL_TURRETS.map(t => ({ ...t, hp: t.maxHp, destroyed: false }));
+    // Reset Turrets & Cores & Monsters (3v3 activates Mid + Bot lanes + Jungle; 5v5 activates all 3 lanes)
+    const activeLanes: LaneType[] = this.mode === 'SOLO_AI_3V3' ? ['MID', 'BOT'] : ['TOP', 'MID', 'BOT'];
+    this.turrets = INITIAL_TURRETS.filter(t => activeLanes.includes(t.lane)).map(t => ({ ...t, hp: t.maxHp, destroyed: false }));
     this.cores = {
       BLUE: { ...INITIAL_CORES.BLUE, hp: INITIAL_CORES.BLUE.maxHp, shield: INITIAL_CORES.BLUE.maxShield, destroyed: false },
       RED: { ...INITIAL_CORES.RED, hp: INITIAL_CORES.RED.maxHp, shield: INITIAL_CORES.RED.maxShield, destroyed: false },
@@ -180,7 +184,7 @@ export class MobaEngine {
       }
     }
 
-    const lanes: LaneType[] = ['MID', 'TOP', 'BOT', 'MID', 'TOP'];
+    const lanes: LaneType[] = this.mode === 'SOLO_AI_3V3' ? ['MID', 'BOT', 'MID'] : ['MID', 'TOP', 'BOT', 'MID', 'TOP'];
 
     this.heroes = [];
 
@@ -292,7 +296,8 @@ export class MobaEngine {
       this.spawnMinionWave();
     }
 
-    // 2. Update Heroes
+    // 2. Update Heroes & Pending Skill Telegraphs
+    this.updateSkillTelegraphs(dt);
     this.updateHeroes(dt);
 
     // 3. Update Minions
@@ -333,7 +338,7 @@ export class MobaEngine {
 
   spawnMinionWave() {
     this.waveCounter++;
-    const lanes: LaneType[] = ['TOP', 'MID', 'BOT'];
+    const lanes: LaneType[] = this.mode === 'SOLO_AI_3V3' ? ['MID', 'BOT'] : ['TOP', 'MID', 'BOT'];
     const isSiegeWave = this.waveCounter % 3 === 0;
 
     lanes.forEach(lane => {
@@ -495,7 +500,7 @@ export class MobaEngine {
         return eff.remainingSeconds > 0;
       });
 
-      // AI Logic for bots
+      // AI Logic for bots (routes skills through visible Telegraph Warnings so player can dodge!)
       if (!hero.isPlayer) {
         MobaBotAi.updateBot(
           hero,
@@ -504,7 +509,7 @@ export class MobaEngine {
           this.minions,
           dt,
           this.difficulty,
-          (b, slot, tpos) => this.castSkill(b, slot, tpos),
+          (b, slot, tpos) => this.queueBotSkillTelegraph(b, slot, tpos),
           (pos, targetTeam) => this.isEntityVisibleToTeam(pos, targetTeam, hero.team),
           this.monsters,
           this.cores
@@ -3015,6 +3020,190 @@ export class MobaEngine {
     const val = this.screenShakeTrauma;
     this.screenShakeTrauma = 0;
     return val;
+  }
+
+  /**
+   * Queues a readable ground Skill Telegraph / Cast Bar warning before a bot executes its skill
+   * so players can reactively dodge skillshots & AoE bursts.
+   */
+  queueBotSkillTelegraph(hero: HeroRuntimeEntity, slot: 'Q' | 'W' | 'E' | 'R', targetPos: Vector2D) {
+    if (hero.isDead) return;
+    if (hero.statusEffects.some(eff => eff.type === 'STUN')) return;
+    const skill = hero.skills[slot.toLowerCase() as 'q' | 'w' | 'e' | 'r'];
+    if (!skill || skill.currentCooldown > 0 || hero.mana < skill.manaCost) return;
+
+    // Prevent overlapping telegraphs from the same caster
+    if (this.activeTelegraphs.some(t => t.casterId === hero.id)) return;
+
+    // Difficulty-scaled warning window (always readable for fair dodging)
+    const baseCastSec =
+      this.difficulty === 'NOVICE'
+        ? 0.85
+        : this.difficulty === 'STANDARD'
+          ? 0.72
+          : this.difficulty === 'ADVANCED'
+            ? 0.62
+            : 0.54;
+    const totalCastSeconds = slot === 'R' ? baseCastSec + 0.18 : baseCastSec;
+
+    let shape: 'CIRCLE' | 'LINE' | 'CONE' = 'CIRCLE';
+    if (skill.targetType === 'SKILLSHOT_LINE' || skill.targetType === 'DASH') {
+      shape = 'LINE';
+    } else if (skill.targetType === 'CONE') {
+      shape = 'CONE';
+    }
+
+    this.activeTelegraphs.push({
+      id: `tele_${hero.id}_${slot}_${Date.now()}`,
+      casterId: hero.id,
+      casterName: hero.definition.name_vi,
+      team: hero.team,
+      slot,
+      skillNameVi: skill.name_vi,
+      shape,
+      originPos: { ...hero.pos },
+      targetPos: { ...targetPos },
+      range: skill.range || 320,
+      radius: skill.radius || 150,
+      width: skill.width || (skill.projectileRadius ? skill.projectileRadius * 2 : 90),
+      color: hero.team === 'RED' ? '#ef4444' : '#38bdf8',
+      totalCastSeconds,
+      elapsedSeconds: 0,
+    });
+  }
+
+  updateSkillTelegraphs(dt: number) {
+    if (this.activeTelegraphs.length === 0) return;
+    const remaining: ActiveSkillTelegraph[] = [];
+
+    for (const tele of this.activeTelegraphs) {
+      const caster = this.heroes.find(h => h.id === tele.casterId);
+      if (!caster || caster.isDead || caster.statusEffects.some(eff => eff.type === 'STUN')) {
+        continue;
+      }
+      // Keep origin synced for line/cone casts
+      if (tele.shape === 'LINE' || tele.shape === 'CONE') {
+        tele.originPos = { ...caster.pos };
+      }
+
+      tele.elapsedSeconds += dt;
+      if (tele.elapsedSeconds >= tele.totalCastSeconds) {
+        this.castSkill(caster, tele.slot, tele.targetPos);
+      } else {
+        remaining.push(tele);
+      }
+    }
+
+    this.activeTelegraphs = remaining;
+  }
+
+  /**
+   * Serializes live MOBA match state for BattleGuard 5-second checkpoints & F5 Auto-Reconnect.
+   */
+  serializeSnapshot(): Record<string, unknown> {
+    return {
+      schema: 'ELEMENTA_MOBA_SNAPSHOT_V1',
+      mode: this.mode,
+      difficulty: this.difficulty,
+      matchTimeSeconds: this.matchTimeSeconds,
+      waveCounter: this.waveCounter,
+      playerHeroId: this.playerHero?.definition.id || 'hero_na_brawler',
+      heroes: this.heroes.map(h => ({
+        id: h.id,
+        defId: h.definition.id,
+        team: h.team,
+        isPlayer: h.isPlayer,
+        pos: { ...h.pos },
+        hp: h.hp,
+        maxHp: h.maxHp,
+        mana: h.mana,
+        maxMana: h.maxMana,
+        level: h.level,
+        xp: h.xp,
+        gold: h.gold,
+        isDead: h.isDead,
+        respawnTimer: h.respawnTimer,
+        kda: { ...h.kda },
+        itemIds: h.items.map(i => i.id),
+      })),
+      turrets: this.turrets.map(t => ({
+        id: t.id,
+        hp: t.hp,
+        destroyed: t.destroyed,
+        isVulnerable: t.isVulnerable,
+      })),
+      cores: {
+        BLUE: { hp: this.cores.BLUE.hp, shield: this.cores.BLUE.shield, destroyed: this.cores.BLUE.destroyed },
+        RED: { hp: this.cores.RED.hp, shield: this.cores.RED.shield, destroyed: this.cores.RED.destroyed },
+      },
+    };
+  }
+
+  /**
+   * Restores a live MOBA match from a saved BattleGuard snapshot.
+   */
+  restoreSnapshot(snapshot: Record<string, unknown>): boolean {
+    try {
+      if (!snapshot || snapshot.schema !== 'ELEMENTA_MOBA_SNAPSHOT_V1') return false;
+      this.mode = (snapshot.mode as MobaGameMode) || this.mode;
+      this.difficulty = (snapshot.difficulty as BotDifficulty) || this.difficulty;
+      const heroId = String(snapshot.playerHeroId || 'hero_na_brawler');
+      this.initMatch(heroId);
+
+      this.matchTimeSeconds = Number(snapshot.matchTimeSeconds || 0);
+      this.waveCounter = Number(snapshot.waveCounter || 0);
+
+      if (Array.isArray(snapshot.heroes)) {
+        for (const savedHero of snapshot.heroes as any[]) {
+          const target = this.heroes.find(h => h.id === savedHero.id) ||
+            (savedHero.isPlayer ? this.playerHero : this.heroes.find(h => h.team === savedHero.team && h.definition.id === savedHero.defId));
+          if (!target) continue;
+          if (savedHero.pos) target.pos = { x: Number(savedHero.pos.x), y: Number(savedHero.pos.y) };
+          target.hp = Number(savedHero.hp ?? target.hp);
+          target.maxHp = Number(savedHero.maxHp ?? target.maxHp);
+          target.mana = Number(savedHero.mana ?? target.mana);
+          target.maxMana = Number(savedHero.maxMana ?? target.maxMana);
+          target.level = Number(savedHero.level ?? target.level);
+          target.xp = Number(savedHero.xp ?? target.xp);
+          target.gold = Number(savedHero.gold ?? target.gold);
+          target.isDead = Boolean(savedHero.isDead);
+          target.respawnTimer = Number(savedHero.respawnTimer || 0);
+          if (savedHero.kda) target.kda = { ...target.kda, ...savedHero.kda };
+          if (Array.isArray(savedHero.itemIds)) {
+            target.items = savedHero.itemIds
+              .map((iid: string) => CHEMICAL_ITEMS_CATALOG.find(item => item.id === iid))
+              .filter((item: (typeof CHEMICAL_ITEMS_CATALOG)[number] | undefined): item is (typeof CHEMICAL_ITEMS_CATALOG)[number] => Boolean(item));
+          }
+        }
+      }
+
+      if (Array.isArray(snapshot.turrets)) {
+        for (const st of snapshot.turrets as any[]) {
+          const t = this.turrets.find(item => item.id === st.id);
+          if (!t) continue;
+          t.hp = Number(st.hp ?? t.hp);
+          t.destroyed = Boolean(st.destroyed);
+          t.isVulnerable = Boolean(st.isVulnerable);
+        }
+      }
+
+      const savedCores = snapshot.cores as any;
+      if (savedCores?.BLUE) {
+        this.cores.BLUE.hp = Number(savedCores.BLUE.hp ?? this.cores.BLUE.hp);
+        this.cores.BLUE.shield = Number(savedCores.BLUE.shield ?? this.cores.BLUE.shield);
+        this.cores.BLUE.destroyed = Boolean(savedCores.BLUE.destroyed);
+      }
+      if (savedCores?.RED) {
+        this.cores.RED.hp = Number(savedCores.RED.hp ?? this.cores.RED.hp);
+        this.cores.RED.shield = Number(savedCores.RED.shield ?? this.cores.RED.shield);
+        this.cores.RED.destroyed = Boolean(savedCores.RED.destroyed);
+      }
+
+      this.spawnFloatingText(this.playerHero.pos, 'Đã Kết Nối Lại Trận Đấu!', '#22d3ee');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   generateMatchDebrief(): MobaMatchDebrief {

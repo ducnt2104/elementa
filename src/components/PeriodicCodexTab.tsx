@@ -6,7 +6,12 @@
 import React, { useState, useMemo } from 'react';
 import { ALL_ELEMENTS } from '../data/elementsData';
 import { ALL_SUBSTANCES, ChemicalSubstance, SubstanceCategory } from '../data/substancesData';
-import { ElementData, ElementCategory } from '../domain/types';
+import { PLAYABLE_CARDS } from '../data/playableCardsData';
+import { HEROES_CATALOG } from '../game/data/heroesData';
+import { getElementSynergyInfo } from '../domain/crossModeSynergy';
+import { ElementAtom3D } from '../vfx/threeSceneEngine';
+import { ElementData, ElementCategory, PlayerProfile } from '../domain/types';
+import { GameStorage } from '../storage/localStore';
 import { AtomDiagram } from './visualizations/AtomDiagram';
 import { OrbitalBoxDiagram } from './visualizations/OrbitalBoxDiagram';
 import { FlameTestVisualizer } from './visualizations/FlameTestVisualizer';
@@ -269,10 +274,70 @@ import {
   Rocket,
   Boxes,
   Ship,
-  Anchor
+  Anchor,
+  Gift,
+  Coins,
+  Lock,
+  ZoomIn,
+  ZoomOut,
+  Link2
 } from 'lucide-react';
 
-export const PeriodicCodexTab: React.FC = () => {
+export interface PeriodicCodexTabProps {
+  profile?: PlayerProfile;
+  onUpdateProfile?: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
+  unlockedElementZ?: number[];
+  onNavigateTab?: (tab: string) => void;
+}
+
+interface ElementGroupMilestoneDef {
+  category: ElementCategory;
+  label: string;
+  requiredCount: number;
+  rewardElc: number;
+  rewardAtm: number;
+  rewardPack: string;
+  accentClass: string;
+}
+
+const ELEMENT_GROUP_MILESTONES: ElementGroupMilestoneDef[] = [
+  { category: 'ALKALI_METAL', label: 'Kim Loại Kiềm (IA)', requiredCount: 3, rewardElc: 300, rewardAtm: 80, rewardPack: 'Gói Kim Loại Kiềm', accentClass: 'border-coral-reaction/50 text-coral-reaction' },
+  { category: 'ALKALINE_EARTH', label: 'Kim Loại Kiềm Thổ (IIA)', requiredCount: 3, rewardElc: 300, rewardAtm: 80, rewardPack: 'Gói Kiềm Thổ', accentClass: 'border-copper/50 text-copper' },
+  { category: 'NONMETAL', label: 'Phi Kim Cơ Bản', requiredCount: 4, rewardElc: 350, rewardAtm: 90, rewardPack: 'Gói Phi Kim', accentClass: 'border-yellow-400/50 text-yellow-300' },
+  { category: 'HALOGEN', label: 'Nhóm Halogen (VIIA)', requiredCount: 2, rewardElc: 350, rewardAtm: 100, rewardPack: 'Gói Halogen', accentClass: 'border-purple-400/50 text-purple-300' },
+  { category: 'NOBLE_GAS', label: 'Khí Hiếm (VIIIA)', requiredCount: 2, rewardElc: 400, rewardAtm: 110, rewardPack: 'Gói Khiên Khí Hiếm', accentClass: 'border-teal-400/50 text-teal-300' },
+  { category: 'TRANSITION_METAL', label: 'Kim Loại Chuyển Tiếp', requiredCount: 5, rewardElc: 500, rewardAtm: 150, rewardPack: 'Gói Chuyển Tiếp', accentClass: 'border-cyan-ion/50 text-cyan-300' },
+  { category: 'POST_TRANSITION', label: 'Kim Loại Sau Chuyển Tiếp', requiredCount: 2, rewardElc: 320, rewardAtm: 90, rewardPack: 'Gói Hợp Kim', accentClass: 'border-blue-400/50 text-blue-300' },
+  { category: 'METALLOID', label: 'Bán Kim (Á Kim)', requiredCount: 2, rewardElc: 320, rewardAtm: 90, rewardPack: 'Gói Bán Dẫn', accentClass: 'border-emerald-400/50 text-emerald-300' },
+  { category: 'LANTHANIDE', label: 'Họ Lantan (57–71)', requiredCount: 2, rewardElc: 600, rewardAtm: 180, rewardPack: 'Gói Đất Hiếm', accentClass: 'border-pink-400/50 text-pink-300' },
+  { category: 'ACTINIDE', label: 'Họ Actini (89–103)', requiredCount: 2, rewardElc: 750, rewardAtm: 220, rewardPack: 'Gói Hạt Nhân', accentClass: 'border-rose-400/50 text-rose-300' },
+];
+
+const CODEX_MILESTONES_STORAGE_KEY = 'elementa_codex_group_milestones_v1';
+
+function loadClaimedCodexMilestones(): ElementCategory[] {
+  try {
+    const raw = localStorage.getItem(CODEX_MILESTONES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed as ElementCategory[];
+    }
+  } catch {
+    // fallback empty
+  }
+  return [];
+}
+
+export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
+  profile: propProfile,
+  onUpdateProfile,
+  unlockedElementZ,
+  onNavigateTab,
+}) => {
+  const effectiveProfile = useMemo<PlayerProfile>(
+    () => propProfile ?? GameStorage.loadProfile(),
+    [propProfile],
+  );
   // Navigation & Sub-tabs
   const [activeMainTab, setActiveMainTab] = useState<'PERIODIC_TABLE' | 'SUBSTANCES' | 'COMPARISON' | 'EQUILIBRIUM' | 'GALVANIC_CELL' | 'TITRATION' | 'BUFFER_CAPACITY' | 'ESTER_LIPID_SAPONIFICATION' | 'CARBOHYDRATE_BIOCHEMISTRY' | 'AMINES_AMINO_ACIDS_PEPTIDES' | 'METALLURGY_CORROSION' | 'ALKALI_HARD_WATER' | 'TRANSITION_METALS_COMPLEXES' | 'ALCOHOL_PHENOL_REACTIONS' | 'CARBONYL_CARBOXYLIC_ACID' | 'NITROGEN_SULFUR_COMPOUNDS' | 'HYDROCARBONS_REACTIONS' | 'HALOGEN_DERIVATIVES' | 'CHEMICAL_ENERGETICS' | 'CHEMICAL_KINETICS' | 'HALOGENS_REDOX' | 'REDOX_REACTIONS' | 'PERIODIC_TRENDS_OCTET' | 'CURRICULUM_MASTERY' | 'TOURNAMENT_CHAMPIONSHIP' | 'SALT_HYDROLYSIS' | 'FORENSIC_CHEMISTRY' | 'PHARMACOKINETICS_ADME' | 'FOOD_CHEMISTRY' | 'CHIRAL_STEREOCHEMISTRY' | 'BIOPOLYMERS_BIODEGRADATION' | 'INDUSTRIAL_ELECTROCHEMICAL_REFINING' | 'SOIL_FERTILIZER_CHEMISTRY' | 'DYES_AZO_CHEMISTRY' | 'PETROLEUM_REFINING_OCTANE' | 'ATMOSPHERIC_PHOTOCHEMISTRY' | 'RADIOMETRIC_DATING_NUCLEAR' | 'QUANTUM_DOTS_NANOTECH' | 'MOF_CARBON_CAPTURE' | 'PHOTOCATALYTIC_SOLAR_ENERGY' | 'SUPERCAPACITOR_AEROGEL' | 'SOLID_STATE_BATTERY' | 'NANOGENERATOR_PENG_TENG' | 'THERMOELECTRIC_ENERGY' | 'MICROBIAL_FUEL_CELL' | 'HYDROGEN_FUEL_CELL' | 'REDOX_FLOW_BATTERY' | 'SODIUM_ION_BATTERY' | 'LITHIUM_SULFUR_BATTERY' | 'METAL_AIR_BATTERY' | 'BETAVOLTAIC_NUCLEAR_BATTERY' | 'PEROVSKITE_SOLAR_CELL' | 'SOLID_OXIDE_ELECTROLYZER' | 'ANION_EXCHANGE_ELECTROLYZER' | 'DIRECT_AIR_CAPTURE' | 'IODINE_SULFUR_CYCLE' | 'DIRECT_LITHIUM_EXTRACTION' | 'SUPERCRITICAL_WATER_OXIDATION' | 'SALINITY_GRADIENT_OSMOTIC' | 'OCEAN_THERMAL_ENERGY' | 'MOLTEN_SALT_REACTOR' | 'TOKAMAK_FUSION' | 'METAL_HYDRIDE_STORAGE' | 'PHOTOCATALYTIC_ARTIFICIAL_PHOTOSYNTHESIS' | 'GEOTHERMAL_MINERAL_EXTRACTION' | 'CU_CL_THERMOCHEMICAL_CYCLE' | 'SMES_CRYOGENIC_STORAGE' | 'MICROCHANNEL_FISCHER_TROPSCH' | 'MEMBRANE_METHANE_AROMATIZATION' | 'MICROBIAL_ELECTROSYNTHESIS_MES' | 'METAL_HYDRIDE_THERMAL_STORAGE' | 'PHOTOELECTROCHEMICAL_TANDEM' | 'LITHIUM_MEDIATED_AMMONIA' | 'THERMOPHOTOVOLTAIC_GRID_STORAGE' | 'DEEP_SEA_BIOLEACHING' | 'BIO_CONCRETE_MINERALIZATION' | 'SOLID_STATE_INTERPHASE_MECHANICS' | 'ELECTROCHEMICAL_CORR' | 'FORWARD_OSMOSIS_DESALINATION' | 'MOLTEN_METAL_PYROLYSIS' | 'SUPERCRITICAL_CO2_BRAYTON' | 'IRON_AIR_BATTERY' | 'SOFC_INTERNAL_REFORMING' | 'DIRECT_FORMIC_ACID_FUEL_CELL' | 'VANADIUM_FLOW_BATTERY_DYNAMICS' | 'LIQUID_METAL_BATTERY' | 'PROTON_SOLID_OXIDE_ELECTROLYZER' | 'ZINC_BROMINE_FLOW_BATTERY' | 'ALUMINUM_AIR_BATTERY' | 'THERMALLY_REGENERATIVE_ELECTROCHEMICAL_CYCLE' | 'ALL_IRON_FLOW_BATTERY' | 'THERMO_GALVANIC_CELL' | 'ALKALINE_MEMBRANE_FUEL_CELL' | 'LITHIUM_CO2_BATTERY' | 'DIRECT_FORMIC_ACID_SOLID_OXIDE' | 'OSMOTICALLY_DRIVEN_HEAT_ENGINE' | 'IRON_SLURRY_FLOW_BATTERY' | 'SODIUM_SULFUR_HIGH_TEMP_BATTERY' | 'DIRECT_ETHANOL_SOLID_OXIDE' | 'POTASSIUM_DUAL_ION_BATTERY' | 'SUPERCRITICAL_CO2_GEOTHERMAL' | 'MANGANESE_HYDROGEN_BATTERY' | 'MAGNETOCALORIC_REFRIGERATION' | 'ELECTROSTATIC_SUPERCAPACITOR' | 'AMMONIA_WATER_ABSORPTION_CHILLER' | 'METAL_HYDRIDE_HEAT_PUMP' | 'LIQUID_AIR_ENERGY_STORAGE' | 'SOLID_STATE_THERMOELECTRIC_HARVESTING' | 'ZINC_AIR_OXIDE_SOLAR_CYCLE' | 'SULFUR_IODINE_ADVANCED_CYCLE' | 'COPPER_CHLORINE_HYBRID_CYCLE' | 'SOEC_SABATIER_POWER_TO_GAS' | 'DIRECT_AMMONIA_SOFC' | 'HYDROTHERMAL_LIQUEFACTION' | 'ELECTROCHEMICAL_DAC_BPMED' | 'METHANE_PYROLYSIS_MOLTEN_METAL' | 'ALLAM_CYCLE_SCO2' | 'SEAWATER_URANIUM_EXTRACTION' | 'INDUSTRIAL_REACTOR' | 'COORDINATION_COMPLEX' | 'VSEPR_BONDING' | 'SOLUBILITY_PRECIPITATION' | 'ELECTROLYSIS_FARADAY' | 'ORGANIC_MECHANISMS' | 'POLYMERS_MACROMOLECULES' | 'NUCLEAR_RADIOACTIVITY' | 'GREEN_CHEMISTRY' | 'CRYSTALLOGRAPHY' | 'COLLOIDS_SURFACE' | 'SPECTROPHOTOMETRY' | 'MASS_SPECTROMETRY' | 'INFRARED_SPECTROSCOPY' | 'NMR_SPECTROSCOPY' | 'STRUCTURAL_ELUCIDATION' | 'PHASE_EQUILIBRIA' | 'EXTRACTION_PARTITION' | 'CHROMATOGRAPHY' | 'RECRYSTALLIZATION' | 'FUNCTIONAL_GROUP_REACTIONS' | 'GAS_LAWS_KINETIC' | 'OSMOSIS_COLLIGATIVE' | 'NUCLEAR_SHELL' | 'CRYSTAL_FIELD_THEORY' | 'ENZYME_KINETICS' | 'QUANTUM_HALL' | 'OZONE_PHOTOCHEMISTRY' | 'SUPERCONDUCTIVITY' | 'FUEL_CELLS' | 'BATTERY_INTERCALATION' | 'PCR_ELECTROPHORESIS' | 'CRISPR_CAS9' | 'THERMAL_ANALYSIS' | 'ELECTRON_MICROSCOPY' | 'XPS_SPECTROSCOPY' | 'AFM_CANTILEVER' | 'SURFACE_PLASMON' | 'DYNAMIC_LIGHT_SCATTERING' | 'CIRCULAR_DICHROISM' | 'THERMAL_SHIFT_ASSAY' | 'SAXS_SCATTERING' | 'CRYO_ELECTRON_MICROSCOPY' | 'SOLID_STATE_NMR' | 'STOPPED_FLOW_KINETICS' | 'DUAL_POLARIZATION_INTERFEROMETRY' | 'QCMD_MICROBALANCE' | 'OPTICAL_TWEEZERS' | 'MAGNETIC_TWEEZERS' | 'CAPILLARY_ELECTROPHORESIS' | 'PET_RADIOCHEMISTRY' | 'SCANNING_TUNNELING_MICROSCOPY' | 'FEMTOSECOND_PUMP_PROBE' | 'SECONDARY_ION_MASS_SPECTROMETRY' | 'MOSSBAUER_SPECTROSCOPY' | 'XAFS_SPECTROSCOPY' | 'DMA_VISCOELASTICITY' | 'ISOTHERMAL_TITRATION_CALORIMETRY' | 'ELECTROSPRAY_IONIZATION_MASS_SPEC' | 'SUPERCRITICAL_FLUID_CHROMATOGRAPHY' | 'NANOPARTICLE_TRACKING_ANALYSIS' | 'MICROSCALE_THERMOPHORESIS' | 'BIO_LAYER_INTERFEROMETRY' | 'RESONANT_MASS_MEASUREMENT' | 'DIFFERENTIAL_SCANNING_CALORIMETRY' | 'PRESSURE_PERTURBATION_CALORIMETRY' | 'SEC_MALS_LIGHT_SCATTERING' | 'ANALYTICAL_ULTRACENTRIFUGATION' | 'ASYMMETRICAL_FLOW_FIELD_FLOW_FRACTIONATION' | 'TAYLOR_DISPERSION_ANALYSIS' | 'FLUORESCENCE_CORRELATION_SPECTROSCOPY' | 'FLUORESCENCE_LIFETIME_IMAGING_MICROSCOPY' | 'SINGLE_MOLECULE_FRET_ALEX'>('PERIODIC_TABLE');
   const [tableLayoutMode, setTableLayoutMode] = useState<'18_COLUMN' | 'GRID'>('18_COLUMN');
@@ -285,6 +350,72 @@ export const PeriodicCodexTab: React.FC = () => {
   const [showTrendChart, setShowTrendChart] = useState(false);
   const [displayProperty, setDisplayProperty] = useState<'WEIGHT' | 'ELECTRONEGATIVITY' | 'IE1' | 'MANA'>('WEIGHT');
   const [hoveredElement, setHoveredElement] = useState<ElementData | null>(null);
+  const [ownershipFilter, setOwnershipFilter] = useState<'ALL' | 'OWNED' | 'UNOWNED'>('ALL');
+  const [tableZoom, setTableZoom] = useState<number>(1);
+  const [atomViewMode, setAtomViewMode] = useState<'3D' | '2D'>('3D');
+  const [showMilestonesPanel, setShowMilestonesPanel] = useState<boolean>(false);
+  const [claimedMilestones, setClaimedMilestones] = useState<ElementCategory[]>(() =>
+    loadClaimedCodexMilestones(),
+  );
+  const [milestoneNotice, setMilestoneNotice] = useState<string | null>(null);
+
+  // Set of owned element Z numbers (from profile + card collection + optional server list)
+  const ownedElementSet = useMemo(() => {
+    const set = new Set<number>(effectiveProfile.unlockedElementZ || []);
+    if (unlockedElementZ) {
+      unlockedElementZ.forEach((z) => set.add(z));
+    }
+    const collection = effectiveProfile.cardCollection || {};
+    for (const card of PLAYABLE_CARDS) {
+      if ((collection[card.id] || 0) > 0 && card.atomicNumber) {
+        set.add(card.atomicNumber);
+      }
+    }
+    return set;
+  }, [effectiveProfile.unlockedElementZ, effectiveProfile.cardCollection, unlockedElementZ]);
+
+  const milestoneProgressList = useMemo(() => {
+    return ELEMENT_GROUP_MILESTONES.map((m) => {
+      const groupElems = ALL_ELEMENTS.filter((e) => e.category === m.category);
+      const ownedInGroup = groupElems.filter((e) => ownedElementSet.has(e.z)).length;
+      const isClaimed = claimedMilestones.includes(m.category);
+      const canClaim = ownedInGroup >= m.requiredCount && !isClaimed;
+      return {
+        ...m,
+        totalInGroup: groupElems.length,
+        ownedInGroup,
+        isClaimed,
+        canClaim,
+      };
+    });
+  }, [ownedElementSet, claimedMilestones]);
+
+  const claimableMilestonesCount = useMemo(
+    () => milestoneProgressList.filter((m) => m.canClaim).length,
+    [milestoneProgressList],
+  );
+
+  const handleClaimGroupMilestone = (m: ElementGroupMilestoneDef) => {
+    if (claimedMilestones.includes(m.category)) return;
+    const next = [...claimedMilestones, m.category];
+    setClaimedMilestones(next);
+    try {
+      localStorage.setItem(CODEX_MILESTONES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    onUpdateProfile?.((prev) => ({
+      ...prev,
+      knowledgeTokens: (prev.knowledgeTokens || 0) + m.rewardElc,
+      elementalShards: (prev.elementalShards || 0) + m.rewardAtm,
+      xp: (prev.xp || 0) + 180,
+    }));
+    sound.playVictory();
+    setMilestoneNotice(
+      `Đã nhận mốc sưu tập ${m.label}: +${m.rewardElc} ELC, +${m.rewardAtm} ATM & ${m.rewardPack}!`,
+    );
+    setTimeout(() => setMilestoneNotice(null), 4200);
+  };
 
   // Substance Catalog State
   const [substanceSearch, setSubstanceSearch] = useState('');
@@ -323,8 +454,15 @@ export const PeriodicCodexTab: React.FC = () => {
   const filteredElements = useMemo(() => {
     return ALL_ELEMENTS.filter(elem => {
       const matchesCategory = selectedCategory === 'ALL' || elem.category === selectedCategory;
+      const isOwned = ownedElementSet.has(elem.z);
+      const matchesOwnership =
+        ownershipFilter === 'ALL' ||
+        (ownershipFilter === 'OWNED' && isOwned) ||
+        (ownershipFilter === 'UNOWNED' && !isOwned);
+      if (!matchesCategory || !matchesOwnership) return false;
+
       const query = searchQuery.trim().toLowerCase();
-      if (!query) return matchesCategory;
+      if (!query) return true;
 
       const matchesSearch =
         elem.symbol.toLowerCase().includes(query) ||
@@ -332,9 +470,9 @@ export const PeriodicCodexTab: React.FC = () => {
         elem.name_vi.toLowerCase().includes(query) ||
         elem.z.toString() === query;
 
-      return matchesCategory && matchesSearch;
+      return matchesSearch;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [searchQuery, selectedCategory, ownershipFilter, ownedElementSet]);
 
   const filteredSubstances = useMemo(() => {
     return ALL_SUBSTANCES.filter(sub => {
@@ -3324,6 +3462,171 @@ export const PeriodicCodexTab: React.FC = () => {
           {/* Interactive Trend Chart (Collapsible) */}
           {showTrendChart && <PeriodicTrendChart />}
 
+          {/* Ownership, Mobile Zoom & Element-Group Collection Milestones Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-[#0F1627]/90 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-mono font-bold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Sở hữu: {ownedElementSet.size}/118
+              </span>
+
+              <div className="flex items-center bg-[#0B0F19] rounded-xl border border-slate-800 p-0.5 text-xs font-bold">
+                {(
+                  [
+                    { id: 'ALL', label: 'Tất cả' },
+                    { id: 'OWNED', label: 'Đã sở hữu' },
+                    { id: 'UNOWNED', label: 'Chưa sở hữu' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      sound.playUiClick();
+                      setOwnershipFilter(opt.id);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg transition ${
+                      ownershipFilter === opt.id
+                        ? 'bg-cyan-500 text-slate-950'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {tableLayoutMode === '18_COLUMN' && (
+                <div className="flex items-center gap-1 bg-[#0B0F19] rounded-xl border border-slate-800 px-2 py-1 text-xs font-mono">
+                  <button
+                    type="button"
+                    aria-label="Thu nhỏ bảng tuần hoàn"
+                    onClick={() => setTableZoom((z) => Math.max(0.7, Number((z - 0.1).toFixed(2))))}
+                    className="p-1 rounded hover:bg-slate-800 text-slate-300"
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <span className="min-w-[42px] text-center text-cyan-300 font-bold">
+                    {Math.round(tableZoom * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Phóng to bảng tuần hoàn"
+                    onClick={() => setTableZoom((z) => Math.min(1.2, Number((z + 0.1).toFixed(2))))}
+                    className="p-1 rounded hover:bg-slate-800 text-slate-300"
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playUiClick();
+                  setShowMilestonesPanel((v) => !v);
+                }}
+                className={`min-h-[36px] px-3.5 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 transition ${
+                  showMilestonesPanel
+                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                    : 'bg-amber-500/15 text-amber-200 border-amber-400/40 hover:bg-amber-500/25'
+                }`}
+              >
+                <Gift className="w-3.5 h-3.5" />
+                <span>Mốc Sưu Tập Theo Nhóm</span>
+                {claimableMilestonesCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-slate-950 font-mono text-[10px] font-black">
+                    {claimableMilestonesCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {milestoneNotice && (
+            <div className="p-3 rounded-xl bg-emerald-950/85 border border-emerald-400/70 text-emerald-200 text-xs font-bold flex items-center gap-2 animate-fadeIn">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span>{milestoneNotice}</span>
+            </div>
+          )}
+
+          {/* Collapsible Element-Group Collection Milestones Rewards Panel */}
+          {showMilestonesPanel && (
+            <div className="rounded-2xl border border-amber-400/35 bg-[#0E1526]/95 p-4 space-y-3 animate-fadeIn">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-extrabold text-amber-200 flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-amber-400" />
+                    Phần Thưởng Mốc Sưu Tập Theo Nhóm Nguyên Tố
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Sưu tầm thẻ nguyên tố để nhận thưởng ELC, ATM và Gói Bài chuyên đề cho từng họ hóa học.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMilestonesPanel(false)}
+                  aria-label="Đóng mốc sưu tập"
+                  className="p-1.5 rounded-lg bg-slate-900 text-slate-400 hover:text-white"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                {milestoneProgressList.map((m) => {
+                  const pct = Math.min(100, Math.round((m.ownedInGroup / m.requiredCount) * 100));
+                  return (
+                    <div
+                      key={m.category}
+                      className={`rounded-xl border p-3 bg-[#0B0F19]/90 flex flex-col justify-between gap-2.5 ${
+                        m.canClaim ? 'border-emerald-400/70 shadow-md shadow-emerald-500/10' : 'border-slate-800'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className={`text-xs font-extrabold leading-snug ${m.accentClass}`}>
+                          {m.label}
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] font-mono text-slate-400">
+                          <span>Tiến độ</span>
+                          <span className="text-white font-bold">
+                            {m.ownedInGroup}/{m.requiredCount} ({m.totalInGroup})
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden">
+                          <div
+                            className={`h-full ${m.ownedInGroup >= m.requiredCount ? 'bg-emerald-400' : 'bg-cyan-400'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <div className="text-[10px] font-mono text-amber-300 pt-0.5">
+                          +{m.rewardElc} ELC • +{m.rewardAtm} ATM • {m.rewardPack}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={!m.canClaim}
+                        onClick={() => handleClaimGroupMilestone(m)}
+                        className={`w-full min-h-[34px] rounded-lg text-[11px] font-extrabold transition ${
+                          m.isClaimed
+                            ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 cursor-default'
+                            : m.canClaim
+                              ? 'bg-emerald-400 hover:bg-emerald-300 text-slate-950'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        {m.isClaimed ? 'Đã Nhận' : m.canClaim ? 'Nhận Thưởng' : `Cần ${m.requiredCount - m.ownedInGroup} nữa`}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Category Pills Filter */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none">
             {categories.map(cat => (
@@ -3349,7 +3652,13 @@ export const PeriodicCodexTab: React.FC = () => {
             const specimenElem = hoveredElement || inspectingElement || ALL_ELEMENTS[25]; // Default Fe (Z=26)
             return (
               <div className="overflow-x-auto pb-6">
-                <div className="min-w-[1260px] bg-navy/40 p-4 rounded-2xl border border-navy-light/50 space-y-3">
+                <div
+                  className="bg-navy/40 p-4 rounded-2xl border border-navy-light/50 space-y-3 origin-top-left transition-transform"
+                  style={{
+                    minWidth: `${Math.round(1260 * tableZoom)}px`,
+                    zoom: tableZoom,
+                  }}
+                >
                   {/* Table Subtitle & Quick Stats */}
                   <div className="flex items-center justify-between text-xs font-mono text-ivory-muted/70 px-1">
                     <div className="flex items-center gap-3">
@@ -3510,6 +3819,7 @@ export const PeriodicCodexTab: React.FC = () => {
                     {/* Main Grid Elements (88 elements) */}
                     {Object.values(mainGridElements).map(elem => {
                       const isFiltered = filteredElements.some(e => e.z === elem.z);
+                      const isOwned = ownedElementSet.has(elem.z);
                       const catClass = getCategoryColor(elem.category);
                       return (
                         <div
@@ -3521,12 +3831,20 @@ export const PeriodicCodexTab: React.FC = () => {
                           onClick={() => handleCardClick(elem)}
                           onMouseEnter={() => setHoveredElement(elem)}
                           onMouseLeave={() => setHoveredElement(null)}
-                          className={`h-[66px] rounded-lg border p-1 cursor-pointer transition-all hover:scale-110 hover:z-30 hover:shadow-2xl flex flex-col justify-between select-none ${catClass} ${
+                          className={`relative h-[66px] rounded-lg border p-1 cursor-pointer transition-all hover:scale-110 hover:z-30 hover:shadow-2xl flex flex-col justify-between select-none ${catClass} ${
                             !isFiltered ? 'opacity-25 grayscale hover:opacity-100 hover:grayscale-0' : ''
-                          }`}
+                          } ${isOwned ? 'ring-1 ring-emerald-400/50' : ''}`}
                         >
                           <div className="flex items-center justify-between text-[9px] font-mono leading-none">
-                            <span className="font-bold opacity-80">{elem.z}</span>
+                            <span className="font-bold opacity-90 flex items-center gap-0.5">
+                              {elem.z}
+                              {isOwned && (
+                                <span
+                                  className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"
+                                  title="Đã sở hữu"
+                                />
+                              )}
+                            </span>
                             <span className="text-[8px] opacity-70 truncate max-w-[32px]">
                               {getDisplayPropertyValue(elem)}
                             </span>
@@ -5718,48 +6036,193 @@ export const PeriodicCodexTab: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL 1: DUAL-PROFILE ELEMENT INSPECTOR MODAL                             */}
+      {/* MODAL 1: DUAL-PROFILE + 3D ATOM + TCG/MOBA SYNERGY INSPECTOR MODAL        */}
       {/* ========================================================================= */}
-      {inspectingElement && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-obsidian/85 backdrop-blur-md animate-fadeIn">
-          <div className="relative w-full max-w-2xl bg-gradient-to-b from-navy to-obsidian border border-navy-light rounded-2xl p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+      {inspectingElement && (() => {
+        const isOwnedElem = ownedElementSet.has(inspectingElement.z);
+        const linkedTcgCard = PLAYABLE_CARDS.find(
+          (c) =>
+            c.atomicNumber === inspectingElement.z ||
+            (c.chemicalFormula && c.chemicalFormula.toLowerCase() === inspectingElement.symbol.toLowerCase()),
+        );
+        const linkedHero = HEROES_CATALOG.find(
+          (h) => h.symbol.toLowerCase() === inspectingElement.symbol.toLowerCase(),
+        );
+        const synergyInfo = getElementSynergyInfo(inspectingElement.z, effectiveProfile);
+        const cardCopiesOwned = linkedTcgCard
+          ? Number(effectiveProfile.cardCollection?.[linkedTcgCard.id] || 0)
+          : synergyInfo.tcgCopiesOwned;
+
+        return (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Chi tiết nguyên tố ${inspectingElement.name_vi}`}
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+          onClick={() => setInspectingElement(null)}
+        >
+          <div
+            className="relative w-full max-w-3xl bg-gradient-to-b from-[#131C30] via-[#0E1525] to-[#0B0F19] border border-cyan-500/35 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-5 max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Close Button */}
             <button
+              type="button"
               onClick={() => {
                 sound.playUiClick();
                 setInspectingElement(null);
               }}
-              className="absolute top-4 right-4 p-1.5 rounded-lg bg-navy-light/60 hover:bg-navy-light text-ivory transition-colors"
+              aria-label="Đóng chi tiết nguyên tố"
+              className="absolute top-4 right-4 w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 hover:border-cyan-400/50 text-slate-300 hover:text-white flex items-center justify-center transition-colors z-10"
             >
               <X className="w-5 h-5" />
             </button>
 
-            {/* Modal Header: Atom Diagram & Dual-Nomenclature */}
-            <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 border-b border-navy-light/40 pb-4">
-              <div className="flex-shrink-0">
-                <AtomDiagram element={inspectingElement} size={150} animated={true} />
+            {/* Modal Header: Interactive 3D Atomic Model (ElementAtom3D) & Dual-Nomenclature */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 border-b border-slate-800 pb-5 items-center">
+              <div className="sm:col-span-5 space-y-2">
+                <div className="rounded-2xl overflow-hidden border border-cyan-500/30 bg-[#070B14] relative">
+                  {atomViewMode === '3D' ? (
+                    <ElementAtom3D
+                      atomicNumber={inspectingElement.z}
+                      symbol={inspectingElement.symbol}
+                      name={inspectingElement.name_vi}
+                      category={inspectingElement.category}
+                      height={200}
+                      interactive={true}
+                      showShellInfo={true}
+                    />
+                  ) : (
+                    <div className="h-[200px] flex items-center justify-center">
+                      <AtomDiagram element={inspectingElement} size={170} animated={true} />
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAtomViewMode('3D')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold transition ${
+                      atomViewMode === '3D'
+                        ? 'bg-cyan-500 text-slate-950'
+                        : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    Mô hình 3D WebGL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAtomViewMode('2D')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold transition ${
+                      atomViewMode === '2D'
+                        ? 'bg-cyan-500 text-slate-950'
+                        : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+                    }`}
+                  >
+                    Sơ đồ Bohr 2D
+                  </button>
+                </div>
               </div>
 
-              <div className="space-y-1 text-center sm:text-left flex-1">
-                <div className="inline-block text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-ion/20 text-cyan-ion border border-cyan-ion/40">
-                  {inspectingElement.category.replace('_', ' ')} • Chu kỳ {inspectingElement.period} • Nhóm {inspectingElement.group}
+              <div className="sm:col-span-7 space-y-2 text-center sm:text-left pr-0 sm:pr-10">
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/35 font-bold">
+                    {inspectingElement.category.replace(/_/g, ' ')} • CK {inspectingElement.period} • Nhóm {inspectingElement.group}
+                  </span>
+                  {isOwnedElem ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/40 font-bold">
+                      <CheckCircle2 className="w-3 h-3" /> Đã sở hữu
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700 font-bold">
+                      <Lock className="w-3 h-3" /> Chưa sở hữu
+                    </span>
+                  )}
                 </div>
-                <h3 className="font-serif text-2xl font-black text-ivory">
+
+                <h3 className="font-serif text-2xl sm:text-3xl font-black text-white">
                   {inspectingElement.name_iupac}
-                  <span className="text-copper text-lg font-sans font-semibold ml-2">
+                  <span className="text-copper-light text-lg font-sans font-semibold ml-2">
                     ({inspectingElement.name_vi})
                   </span>
                 </h3>
-                <p className="text-xs font-mono text-ivory-muted">
-                  Kí hiệu: <strong className="text-cyan-ion text-sm">{inspectingElement.symbol}</strong> • Số hiệu nguyên tử:{' '}
-                  <strong className="text-ivory">Z = {inspectingElement.z}</strong>
-                </p>
-                <p className="text-xs font-mono text-ivory-muted">
-                  Nguyên tử khối: <strong className="text-ivory">{inspectingElement.atomic_weight.toFixed(3)} u</strong>
-                </p>
-                <p className="text-xs font-mono text-ivory-muted">
-                  Cấu hình electron: <strong className="text-cyan-ion">{inspectingElement.electron_config}</strong>
-                </p>
+                <div className="space-y-1 text-xs font-mono text-slate-300">
+                  <p>
+                    Ký hiệu: <strong className="text-cyan-300 text-sm">{inspectingElement.symbol}</strong> • Số hiệu nguyên tử:{' '}
+                    <strong className="text-white">Z = {inspectingElement.z}</strong> • Nguyên tử khối:{' '}
+                    <strong className="text-white">{inspectingElement.atomic_weight.toFixed(3)} u</strong>
+                  </p>
+                  <p>
+                    Cấu hình electron: <strong className="text-cyan-300">{inspectingElement.electron_config}</strong>
+                  </p>
+                </div>
+
+                {/* Linked TCG Card & MOBA Hero Cross-Mode Synergy Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 text-left">
+                  <div className="rounded-xl border border-amber-500/35 bg-amber-950/20 p-2.5 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-mono text-amber-300 font-bold">
+                      <span>THẺ BÀI TCG LIÊN KẾT</span>
+                      <span>{cardCopiesOwned > 0 ? `x${cardCopiesOwned} bản` : 'Chưa có'}</span>
+                    </div>
+                    <div className="text-xs font-extrabold text-white truncate">
+                      {linkedTcgCard ? linkedTcgCard.name : `Nguyên Tố ${inspectingElement.name_vi} (${inspectingElement.symbol})`}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-300">
+                      ATK {linkedTcgCard?.atk ?? inspectingElement.stats.atk_ox * 25} • DEF {linkedTcgCard?.def ?? inspectingElement.stats.def_stab * 20}
+                    </div>
+                    {onNavigateTab && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInspectingElement(null);
+                          onNavigateTab(cardCopiesOwned > 0 ? 'DECK' : 'SHOP');
+                        }}
+                        className="text-[11px] font-bold text-amber-300 hover:underline pt-0.5"
+                      >
+                        {cardCopiesOwned > 0 ? 'Xếp vào Bộ Bài →' : 'Tìm trong Cửa Hàng →'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-cyan-500/35 bg-cyan-950/20 p-2.5 space-y-1">
+                    <div className="flex items-center justify-between text-[10px] font-mono text-cyan-300 font-bold">
+                      <span className="inline-flex items-center gap-1">
+                        <Link2 className="w-3 h-3" /> TƯỚNG MOBA
+                      </span>
+                      <span>
+                        {synergyInfo.mobaHero
+                          ? synergyInfo.mobaHero.unlocked
+                            ? `Thông thạo Lv.${synergyInfo.mobaHero.masteryLevel}`
+                            : 'Chưa mở khóa'
+                          : 'Tăng lực nguyên tố'}
+                      </span>
+                    </div>
+                    <div className="text-xs font-extrabold text-white truncate">
+                      {linkedHero
+                        ? linkedHero.name_vi
+                        : `Cộng hưởng nhóm ${inspectingElement.category.replace(/_/g, ' ')}`}
+                    </div>
+                    <div className="text-[11px] text-slate-300 truncate">
+                      {synergyInfo.mobaHero
+                        ? `${synergyInfo.mobaHero.passiveUnlocked ? '✓ Nội tại mở' : 'Cần 2 thẻ mở Nội tại'} • ${
+                            synergyInfo.mobaHero.skinUnlocked ? '✓ Skin mở' : 'Cần 3 thẻ mở Skin'
+                          }`
+                        : `Bổ trợ chỉ số cho tướng cùng hệ`}
+                    </div>
+                    {onNavigateTab && linkedHero && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setInspectingElement(null);
+                          onNavigateTab('MOBA_MENU');
+                        }}
+                        className="text-[11px] font-bold text-cyan-300 hover:underline pt-0.5"
+                      >
+                        Vào Sảnh MOBA →
+                      </button>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -5918,7 +6381,8 @@ export const PeriodicCodexTab: React.FC = () => {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* MODAL 2: SUBSTANCE DETAIL INSPECTOR MODAL                                  */}

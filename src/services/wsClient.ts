@@ -155,8 +155,35 @@ export interface WsErrorEvent {
   message: string;
 }
 
+export interface BroadcastBannerEvent {
+  id?: string;
+  message: string;
+  severity: 'info' | 'warning' | 'event' | 'maintenance' | string;
+  created_by?: string;
+  created_at?: string;
+  expires_at?: string | null;
+  cleared?: boolean;
+}
+
+export interface BotMatchFoundEvent {
+  match_id: string;
+  mode: string;
+  is_bot_match: true;
+  ai_difficulty: string;
+  ai_level: number;
+  bot_name: string;
+  seed: number;
+  player: {
+    user_id: string;
+    display_name: string;
+    rank_mmr: number;
+  };
+}
+
 export interface WsEventMap {
   MATCH_FOUND: MatchFoundEvent;
+  BOT_MATCH_FOUND: BotMatchFoundEvent;
+  BROADCAST_BANNER: BroadcastBannerEvent;
   ROOM_UPDATE: RoomUpdateEvent;
   TCG_STATE: TcgStateEvent;
   DUEL_STARTED: DuelStateEvent;
@@ -171,7 +198,13 @@ export interface WsEventMap {
   AUTH_OK: AuthOkEvent;
   OPPONENT_DISCONNECTED: OpponentConnectionEvent;
   OPPONENT_RECONNECTED: OpponentConnectionEvent;
-  QUEUE_UPDATE: { status: 'joined' | 'left'; mode?: string; rank_mmr?: number };
+  QUEUE_UPDATE: {
+    status: 'joined' | 'left';
+    mode?: string;
+    rank_mmr?: number;
+    auto_bot_fill?: boolean;
+    bot_timeout_secs?: number | null;
+  };
   CONNECTION_CHANGE: { status: WsConnectionStatus; attempt: number };
   ERROR: WsErrorEvent;
 }
@@ -516,6 +549,40 @@ export class ElementaWsClient {
           status: 'joined',
           mode: typeof msg.mode === 'string' ? msg.mode : undefined,
           rank_mmr: typeof msg.rank_mmr === 'number' ? msg.rank_mmr : undefined,
+          auto_bot_fill: Boolean(msg.auto_bot_fill),
+          bot_timeout_secs:
+            typeof msg.bot_timeout_secs === 'number' ? msg.bot_timeout_secs : null,
+        });
+        break;
+      }
+
+      case 'bot_match_found': {
+        this.emit('BOT_MATCH_FOUND', {
+          match_id: String(msg.match_id ?? ''),
+          mode: String(msg.mode ?? 'duel'),
+          is_bot_match: true,
+          ai_difficulty: String(msg.ai_difficulty ?? 'Chemist'),
+          ai_level: Number(msg.ai_level ?? 2),
+          bot_name: String(msg.bot_name ?? 'Bot Hóa Sĩ'),
+          seed: Number(msg.seed ?? Date.now()),
+          player: (msg.player as BotMatchFoundEvent['player']) ?? {
+            user_id: '',
+            display_name: '',
+            rank_mmr: 1000,
+          },
+        });
+        break;
+      }
+
+      case 'broadcast_banner': {
+        this.emit('BROADCAST_BANNER', {
+          id: typeof msg.id === 'string' ? msg.id : undefined,
+          message: String(msg.message ?? ''),
+          severity: String(msg.severity ?? 'info'),
+          created_by: typeof msg.created_by === 'string' ? msg.created_by : undefined,
+          created_at: typeof msg.created_at === 'string' ? msg.created_at : undefined,
+          expires_at: (msg.expires_at as string | null | undefined) ?? null,
+          cleared: Boolean(msg.cleared),
         });
         break;
       }
@@ -857,13 +924,23 @@ export class ElementaWsClient {
   // ==========================================================================
 
   public joinQueue(
-    mode: 'ranked' | 'blitz' | 'standard' | 'duel' | 'duel_speed' = 'ranked',
+    mode: 'ranked' | 'blitz' | 'standard' | 'duel' | 'duel_speed' | 'casual' | 'moba' = 'ranked',
     deckCardIds?: string[],
+    options?: {
+      extraDeckCardIds?: string[];
+      autoBotFill?: boolean;
+      botTimeoutSecs?: number;
+      aiDifficulty?: 'easy' | 'medium' | 'hard' | 'master';
+    },
   ): void {
     this.sendRaw({
       type: 'queue_join',
       mode,
       deck_card_ids: deckCardIds,
+      extra_deck_card_ids: options?.extraDeckCardIds,
+      auto_bot_fill: options?.autoBotFill,
+      bot_timeout_secs: options?.botTimeoutSecs,
+      ai_difficulty: options?.aiDifficulty,
     });
   }
 

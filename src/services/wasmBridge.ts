@@ -240,7 +240,7 @@ export interface ReactionResolveResult {
   reaction: CoreChemicalReaction | null;
 }
 
-export type TcgDifficulty = 'Novice' | 'Chemist' | 'Professor';
+export type TcgDifficulty = 'Easy' | 'Medium' | 'Hard' | 'Master' | 'Novice' | 'Chemist' | 'Professor';
 
 export interface TcgNewMatchConfig {
   match_id?: number;
@@ -2228,14 +2228,14 @@ const SLOT_BUDGET_FALLBACK: Record<SkillSlot, number> = {
   R: 220,
 };
 
-/** Return all 12 unique default MOBA Champion Kits (1 Passive + Q/W/E/R each). */
+/** Deprecated legacy hook (returns empty array; skill forge removed). */
 export async function synergyHeroKits(): Promise<HeroKitSpec[]> {
-  return callWasmOrFallback<HeroKitSpec[]>('synergy_hero_kits', [], () => []);
+  return [];
 }
 
-/** Return all 117 unique Card-to-MOBA Skill Blueprints. */
+/** Deprecated legacy hook (returns empty array; skill forge removed). */
 export async function synergySkillBlueprints(): Promise<MobaSkillBlueprint[]> {
-  return callWasmOrFallback<MobaSkillBlueprint[]>('synergy_skill_blueprints', [], () => []);
+  return [];
 }
 
 /** Return the Shared Element Mastery Lv.1–10 cross-mode unlock table. */
@@ -2266,115 +2266,95 @@ export async function synergyUnlockedHeroes(
   });
 }
 
-/** List chemically compatible owned cards forgeable into MOBA skills for `heroElement`. */
+/** Deprecated legacy hook (returns empty array; skill forge removed). */
 export async function synergyCompatibleCards(
-  heroElement: string,
-  ownedCards: string[] | string,
+  _heroElement: string,
+  _ownedCards: string[] | string,
 ): Promise<MobaSkillBlueprint[]> {
-  const ownedJson = typeof ownedCards === 'string' ? ownedCards : JSON.stringify(ownedCards);
-  return callWasmOrFallback<MobaSkillBlueprint[]>(
-    'synergy_compatible_cards',
-    [heroElement, ownedJson],
-    () => [],
-  );
+  return [];
 }
 
-/** Compile a player-owned TCG card into a Balance-Guarded MOBA skill for `slot` (Q/W/E/R). */
+/** Deprecated legacy hook (skill forge removed; returns deterministic placeholder summary). */
 export async function synergyCompileSkill(
   heroElement: string,
   slot: SkillSlot,
   cardId: string,
-  ownedCards: string[] | string,
+  _ownedCards: string[] | string,
 ): Promise<CompiledMobaSkill> {
-  const ownedJson = typeof ownedCards === 'string' ? ownedCards : JSON.stringify(ownedCards);
-  return callWasmOrFallback<CompiledMobaSkill>(
-    'synergy_compile_skill',
-    [heroElement, slot, cardId, ownedJson],
-    () => {
-      const budget = SLOT_BUDGET_FALLBACK[slot];
-      return {
-        card_id: cardId,
-        slot,
-        name_vi: cardId,
-        formula: heroElement,
-        chemical_tag: heroElement,
-        delivery: 'LineSkillshot',
-        primitives: ['ReactionChainDetonate'],
-        damage: slot === 'R' ? 180 : 75,
-        scaling_ratio: slot === 'R' ? 0.85 : 0.55,
-        cooldown_secs: slot === 'R' ? 60 : 7,
-        mana_cost: slot === 'R' ? 100 : 45,
-        range: slot === 'R' ? 720 : 600,
-        cc_duration_secs: 0.5,
-        shield_amount: 0,
-        heal_amount: 0,
-        computed_power_budget: Math.min(budget, Math.round(budget * 0.85)),
-        max_slot_budget: budget,
-      };
-    },
-  );
+  const budget = SLOT_BUDGET_FALLBACK[slot];
+  return {
+    card_id: cardId,
+    slot,
+    name_vi: cardId,
+    formula: heroElement,
+    chemical_tag: heroElement,
+    delivery: 'LineSkillshot',
+    primitives: ['ReactionChainDetonate'],
+    damage: slot === 'R' ? 180 : 75,
+    scaling_ratio: slot === 'R' ? 0.85 : 0.55,
+    cooldown_secs: slot === 'R' ? 60 : 7,
+    mana_cost: slot === 'R' ? 100 : 45,
+    range: slot === 'R' ? 720 : 600,
+    cc_duration_secs: 0.5,
+    shield_amount: 0,
+    heal_amount: 0,
+    computed_power_budget: Math.min(budget, Math.round(budget * 0.85)),
+    max_slot_budget: budget,
+  };
 }
 
-/** Strictly validate a custom Hero `CompiledSkillLoadout` against ownership & Balance Guard. */
+/** Strictly validate a custom Hero `CompiledSkillLoadout` locally against ownership & Balance Guard. */
 export async function synergyValidateLoadout(
-  heroId: string,
+  _heroId: string,
   loadout: CompiledSkillLoadout | string,
   ownedCards: string[] | string,
 ): Promise<SkillLoadoutValidationResult> {
-  const loadoutJson = typeof loadout === 'string' ? loadout : JSON.stringify(loadout);
-  const ownedJson = typeof ownedCards === 'string' ? ownedCards : JSON.stringify(ownedCards);
-  return callWasmOrFallback<SkillLoadoutValidationResult>(
-    'synergy_validate_loadout',
-    [heroId, loadoutJson, ownedJson],
-    () => {
-      try {
-        const parsed: CompiledSkillLoadout =
-          typeof loadout === 'string' ? (JSON.parse(loadout) as CompiledSkillLoadout) : loadout;
-        const owned: string[] =
-          typeof ownedCards === 'string' ? (JSON.parse(ownedCards) as string[]) : ownedCards;
-        const ownedSet = new Set(owned);
-        const seen = new Set<string>();
-        const slots: Array<[SkillSlot, CompiledMobaSkill | null]> = [
-          ['Q', parsed.q],
-          ['W', parsed.w],
-          ['E', parsed.e],
-          ['R', parsed.r],
-        ];
-        for (const [slot, sk] of slots) {
-          if (!sk) continue;
-          if (!ownedSet.has(sk.card_id)) {
-            return {
-              valid: false,
-              error_code: 'CARD_NOT_OWNED',
-              error_message: `Player does not own card '${sk.card_id}'`,
-            };
-          }
-          if (seen.has(sk.card_id)) {
-            return {
-              valid: false,
-              error_code: 'DUPLICATE_CARD_IN_LOADOUT',
-              error_message: `Duplicate card '${sk.card_id}'`,
-            };
-          }
-          seen.add(sk.card_id);
-          if (sk.computed_power_budget > SLOT_BUDGET_FALLBACK[slot]) {
-            return {
-              valid: false,
-              error_code: 'POWER_BUDGET_EXCEEDED',
-              error_message: `Slot ${slot} budget exceeded`,
-            };
-          }
-        }
-        return { valid: true };
-      } catch (err) {
+  try {
+    const parsed: CompiledSkillLoadout =
+      typeof loadout === 'string' ? (JSON.parse(loadout) as CompiledSkillLoadout) : loadout;
+    const owned: string[] =
+      typeof ownedCards === 'string' ? (JSON.parse(ownedCards) as string[]) : ownedCards;
+    const ownedSet = new Set(owned);
+    const seen = new Set<string>();
+    const slots: Array<[SkillSlot, CompiledMobaSkill | null]> = [
+      ['Q', parsed.q],
+      ['W', parsed.w],
+      ['E', parsed.e],
+      ['R', parsed.r],
+    ];
+    for (const [slot, sk] of slots) {
+      if (!sk) continue;
+      if (!ownedSet.has(sk.card_id)) {
         return {
           valid: false,
-          error_code: 'INVALID_LOADOUT_JSON',
-          error_message: err instanceof Error ? err.message : 'Invalid loadout JSON',
+          error_code: 'CARD_NOT_OWNED',
+          error_message: `Player does not own card '${sk.card_id}'`,
         };
       }
-    },
-  );
+      if (seen.has(sk.card_id)) {
+        return {
+          valid: false,
+          error_code: 'DUPLICATE_CARD_IN_LOADOUT',
+          error_message: `Duplicate card '${sk.card_id}'`,
+        };
+      }
+      seen.add(sk.card_id);
+      if (sk.computed_power_budget > SLOT_BUDGET_FALLBACK[slot]) {
+        return {
+          valid: false,
+          error_code: 'POWER_BUDGET_EXCEEDED',
+          error_message: `Slot ${slot} budget exceeded`,
+        };
+      }
+    }
+    return { valid: true };
+  } catch (err) {
+    return {
+      valid: false,
+      error_code: 'INVALID_LOADOUT_JSON',
+      error_message: err instanceof Error ? err.message : 'Invalid loadout JSON',
+    };
+  }
 }
 
 // ============================================================================
@@ -2386,66 +2366,51 @@ export async function mobaBranchingItems(): Promise<BranchingItemDef[]> {
   return callWasmOrFallback<BranchingItemDef[]>('get_moba_branching_items', [], () => []);
 }
 
-/** Mount a Card-Forged `CompiledSkillLoadout` onto `heroId` in `MobaMatchState`. */
+/** Legacy compatibility shim (skill forge removed). */
 export async function mobaEquipLoadout(
   state: MobaMatchState | string,
   heroId: string,
   loadout: CompiledSkillLoadout | { loadout: CompiledSkillLoadout; owned_cards?: string[] } | string,
 ): Promise<MobaMatchState> {
-  const stateJson = typeof state === 'string' ? state : JSON.stringify(state);
-  const loadoutJson = typeof loadout === 'string' ? loadout : JSON.stringify(loadout);
-  return callWasmOrFallback<MobaMatchState>(
-    'moba_equip_loadout',
-    [stateJson, heroId, loadoutJson],
-    () => {
-      const parsedState: MobaMatchState =
-        typeof state === 'string' ? (JSON.parse(state) as MobaMatchState) : { ...state };
-      const parsed = typeof loadout === 'string' ? JSON.parse(loadout) : loadout;
-      const resolvedLoadout: CompiledSkillLoadout =
-        parsed && typeof parsed === 'object' && 'loadout' in parsed ? parsed.loadout : parsed;
-      parsedState.heroes = parsedState.heroes.map((h) =>
-        h.id === heroId ? { ...h, equipped_loadout: resolvedLoadout } : h,
-      );
-      return parsedState;
-    },
+  const parsedState: MobaMatchState =
+    typeof state === 'string' ? (JSON.parse(state) as MobaMatchState) : { ...state };
+  const parsed = typeof loadout === 'string' ? JSON.parse(loadout) : loadout;
+  const resolvedLoadout: CompiledSkillLoadout =
+    parsed && typeof parsed === 'object' && 'loadout' in parsed ? parsed.loadout : parsed;
+  parsedState.heroes = parsedState.heroes.map((h) =>
+    h.id === heroId ? { ...h, equipped_loadout: resolvedLoadout } : h,
   );
+  return parsedState;
 }
 
-/** Cast a mounted Card-Forged Q/W/E/R skill toward `(tx, ty)` inside MOBA 2.5D. */
+/** Legacy compatibility shim (skill forge removed). */
 export async function mobaCastForgedSkill(
   state: MobaMatchState | string,
   heroId: string,
   slot: SkillSlot,
-  tx: number,
-  ty: number,
+  _tx: number,
+  _ty: number,
 ): Promise<MobaCastForgedSkillResult> {
-  const stateJson = typeof state === 'string' ? state : JSON.stringify(state);
-  return callWasmOrFallback<MobaCastForgedSkillResult>(
-    'moba_cast_forged_skill',
-    [stateJson, heroId, slot, tx, ty],
-    () => {
-      const parsedState: MobaMatchState =
-        typeof state === 'string' ? (JSON.parse(state) as MobaMatchState) : { ...state };
-      const hero = parsedState.heroes.find((h) => h.id === heroId);
-      const slotKey = slot.toLowerCase() as 'q' | 'w' | 'e' | 'r';
-      const sk = hero?.equipped_loadout?.[slotKey] ?? null;
-      return {
-        state: parsedState,
-        result: {
-          hero_id: heroId,
-          slot,
-          card_id: sk?.card_id ?? 'fallback_skill',
-          skill_name_vi: sk?.name_vi ?? `Kỹ năng ${slot}`,
-          projectile_id: null,
-          instant_damage_total: 0,
-          shield_granted: sk?.shield_amount ?? 0,
-          heal_granted: sk?.heal_amount ?? 0,
-          reactions: [],
-          tower_aggro_swapped: false,
-        },
-      };
+  const parsedState: MobaMatchState =
+    typeof state === 'string' ? (JSON.parse(state) as MobaMatchState) : { ...state };
+  const hero = parsedState.heroes.find((h) => h.id === heroId);
+  const slotKey = slot.toLowerCase() as 'q' | 'w' | 'e' | 'r';
+  const sk = hero?.equipped_loadout?.[slotKey] ?? null;
+  return {
+    state: parsedState,
+    result: {
+      hero_id: heroId,
+      slot,
+      card_id: sk?.card_id ?? 'fallback_skill',
+      skill_name_vi: sk?.name_vi ?? `Kỹ năng ${slot}`,
+      projectile_id: null,
+      instant_damage_total: 0,
+      shield_granted: sk?.shield_amount ?? 0,
+      heal_granted: sk?.heal_amount ?? 0,
+      reactions: [],
+      tower_aggro_swapped: false,
     },
-  );
+  };
 }
 
 /** Compute top-4 1-Tap Quick-Buy branching item recommendations for `heroId`. */
@@ -2534,28 +2499,21 @@ export async function mobaFindPath(
   );
 }
 
-/** Validate a custom or AI-generated Hero Forge blueprint against stat bounds & XSS rules. */
+/** Deprecated local validation shim (AI Hero Forge removed). */
 export async function validateHeroForge(
   blueprint: HeroForgeBlueprint | string,
 ): Promise<HeroForgeValidationResult> {
-  const bpJson = typeof blueprint === 'string' ? blueprint : JSON.stringify(blueprint);
-  return callWasmOrFallback<HeroForgeValidationResult>(
-    'validate_hero_forge',
-    [bpJson],
-    () => {
-      try {
-        const parsed =
-          typeof blueprint === 'string' ? (JSON.parse(blueprint) as HeroForgeBlueprint) : blueprint;
-        return fallbackValidateHeroForge(parsed);
-      } catch (err) {
-        return {
-          valid: false,
-          error_code: 'INVALID_BLUEPRINT_JSON',
-          error_message: err instanceof Error ? err.message : 'Invalid JSON',
-        };
-      }
-    },
-  );
+  try {
+    const parsed =
+      typeof blueprint === 'string' ? (JSON.parse(blueprint) as HeroForgeBlueprint) : blueprint;
+    return fallbackValidateHeroForge(parsed);
+  } catch (err) {
+    return {
+      valid: false,
+      error_code: 'INVALID_BLUEPRINT_JSON',
+      error_message: err instanceof Error ? err.message : 'Invalid JSON',
+    };
+  }
 }
 
 /** Compute 60-120 FPS procedural multi-segment kinematics for Living Dragon Avatar Frame. */
@@ -2604,6 +2562,260 @@ export async function getCoreCatalog(): Promise<CoreCatalogBundle> {
   return bundle;
 }
 
+export interface TcgChainLinkInput {
+  link_number: number;
+  player: number;
+  card_id: string;
+  card_name_vi: string;
+  spell_speed: 1 | 2 | 3;
+  element_tag?: string;
+  negates_previous?: boolean;
+  damage?: number;
+  heal?: number;
+}
+
+export interface TcgChainResolvedStep {
+  link_number: number;
+  player: number;
+  card_id: string;
+  card_name_vi: string;
+  negated: boolean;
+  effective_damage: number;
+  effective_heal: number;
+  triggered_reaction_id: string | null;
+  balanced_equation: string | null;
+}
+
+export interface TcgChainResolveOutput {
+  valid: boolean;
+  error_message: string | null;
+  steps: TcgChainResolvedStep[];
+  reactions_triggered: string[];
+}
+
+export interface ChemicalReactionValidationResult {
+  valid: boolean;
+  reactants: string[];
+  matched_count: number;
+  primary_reaction: CoreChemicalReaction | null;
+  stoichiometry_verified: boolean;
+}
+
+export interface MobaCollisionEntity {
+  id: string;
+  team: string;
+  pos: { x: number; y: number };
+  radius: number;
+  prev_pos?: { x: number; y: number };
+}
+
+export interface MobaCollisionPair {
+  source_id: string;
+  target_id: string;
+  distance: number;
+  penetration: number;
+  normal: { x: number; y: number };
+}
+
+export interface MobaSkillRangeInput {
+  caster_pos: { x: number; y: number };
+  caster_team: string;
+  aim_pos: { x: number; y: number };
+  shape: 'circle' | 'line' | 'cone';
+  range: number;
+  radius_or_width: number;
+  cone_angle_deg?: number;
+  base_damage?: number;
+  damage_kind?: DamageKind;
+  armor_pen_pct?: number;
+  targets: Array<{
+    id: string;
+    team: string;
+    pos: { x: number; y: number };
+    radius: number;
+    armor?: number;
+    magic_resist?: number;
+    elemental_status?: string;
+  }>;
+}
+
+export interface MobaSkillRangeResult {
+  clamped_cast_pos: { x: number; y: number };
+  in_range: boolean;
+  hit_targets: Array<{
+    id: string;
+    distance_from_caster: number;
+    predicted_damage: number;
+  }>;
+}
+
+export interface MobaReactionCalcInput {
+  actor_element: string;
+  target_element_or_status: string;
+  field_condition?: string;
+  caster_ap?: number;
+}
+
+export interface MobaReactionCalcResult {
+  triggered: boolean;
+  reaction_id: string | null;
+  reaction_name_vi: string | null;
+  balanced_equation: string | null;
+  bonus_aoe_damage: number;
+  true_damage: number;
+  heal_and_cleanse: number;
+  shield_granted: number;
+  stun_seconds: number;
+  knockback_units: number;
+  applied_status: string | null;
+  vfx_tag: string | null;
+}
+
+export interface SynergyStatusOutput {
+  unlocked_heroes: string[];
+  unlocked_passives: string[];
+  unlocked_skins: string[];
+  milestone_unlocks: Array<{
+    symbol: string;
+    level: number;
+    milestone_key: string;
+    rare_tcg_card_id: string | null;
+    signature_fx_id: string | null;
+    bonus_elc: number;
+    bonus_dust: number;
+  }>;
+}
+
+/** Validate Spell Speed progression and resolve a TCG Chain in strict LIFO order off-thread. */
+export async function tcgResolveChain(links: TcgChainLinkInput[]): Promise<TcgChainResolveOutput> {
+  return callWasmOrFallback<TcgChainResolveOutput>(
+    'tcg_resolve_chain',
+    [JSON.stringify(links)],
+    () => {
+      const steps: TcgChainResolvedStep[] = [];
+      for (let i = links.length - 1; i >= 0; i--) {
+        const l = links[i];
+        steps.push({
+          link_number: l.link_number,
+          player: l.player,
+          card_id: l.card_id,
+          card_name_vi: l.card_name_vi,
+          negated: false,
+          effective_damage: l.damage ?? 0,
+          effective_heal: l.heal ?? 0,
+          triggered_reaction_id: null,
+          balanced_equation: null,
+        });
+      }
+      return { valid: true, error_message: null, steps, reactions_triggered: [] };
+    },
+  );
+}
+
+/** Validate whether reactant symbols/formulas trigger a balanced chemical reaction in WASM. */
+export async function validateChemicalReaction(
+  reactants: string[],
+  fieldCondition = '',
+): Promise<ChemicalReactionValidationResult> {
+  return callWasmOrFallback<ChemicalReactionValidationResult>(
+    'validate_chemical_reaction',
+    [JSON.stringify(reactants), fieldCondition],
+    () => ({
+      valid: false,
+      reactants,
+      matched_count: 0,
+      primary_reaction: null,
+      stoichiometry_verified: false,
+    }),
+  );
+}
+
+/** Off-thread MOBA circle & swept-segment collision batch check. */
+export async function mobaCheckCollisions(
+  sources: MobaCollisionEntity[],
+  targets: MobaCollisionEntity[],
+  ignoreSameTeam = true,
+): Promise<{ hits: MobaCollisionPair[] }> {
+  return callWasmOrFallback<{ hits: MobaCollisionPair[] }>(
+    'moba_check_collisions',
+    [JSON.stringify({ sources, targets, ignore_same_team: ignoreSameTeam })],
+    () => {
+      const hits: MobaCollisionPair[] = [];
+      for (const s of sources) {
+        for (const t of targets) {
+          if (ignoreSameTeam && s.team && s.team === t.team) continue;
+          const dx = t.pos.x - s.pos.x;
+          const dy = t.pos.y - s.pos.y;
+          const dist = Math.hypot(dx, dy);
+          const sum = s.radius + t.radius;
+          if (dist <= sum) {
+            hits.push({
+              source_id: s.id,
+              target_id: t.id,
+              distance: dist,
+              penetration: sum - dist,
+              normal: dist > 0 ? { x: dx / dist, y: dy / dist } : { x: 1, y: 0 },
+            });
+          }
+        }
+      }
+      return { hits };
+    },
+  );
+}
+
+/** Off-thread MOBA skill range & AoE shape hit evaluation. */
+export async function mobaEvaluateSkillRange(
+  input: MobaSkillRangeInput,
+): Promise<MobaSkillRangeResult> {
+  return callWasmOrFallback<MobaSkillRangeResult>(
+    'moba_evaluate_skill_range',
+    [JSON.stringify(input)],
+    () => ({ clamped_cast_pos: input.aim_pos, in_range: true, hit_targets: [] }),
+  );
+}
+
+/** Off-thread MOBA inter-hero elemental reaction calculator. */
+export async function mobaCalculateReaction(
+  input: MobaReactionCalcInput,
+): Promise<MobaReactionCalcResult> {
+  return callWasmOrFallback<MobaReactionCalcResult>(
+    'moba_calculate_reaction',
+    [JSON.stringify(input)],
+    () => ({
+      triggered: false,
+      reaction_id: null,
+      reaction_name_vi: null,
+      balanced_equation: null,
+      bonus_aoe_damage: 0,
+      true_damage: 0,
+      heal_and_cleanse: 0,
+      shield_granted: 0,
+      stun_seconds: 0,
+      knockback_units: 0,
+      applied_status: null,
+      vfx_tag: null,
+    }),
+  );
+}
+
+/** Off-thread Cross-Mode Synergy unlock evaluator from owned card counts & mastery XP. */
+export async function computeSynergyStatus(
+  ownedCounts: Record<string, number>,
+  masteryXp: Record<string, number> = {},
+): Promise<SynergyStatusOutput> {
+  return callWasmOrFallback<SynergyStatusOutput>(
+    'synergy_status',
+    [JSON.stringify(ownedCounts), JSON.stringify(masteryXp)],
+    () => ({
+      unlocked_heroes: [],
+      unlocked_passives: [],
+      unlocked_skins: [],
+      milestone_unlocks: [],
+    }),
+  );
+}
+
 /** Convenience singleton namespace exporting all WASM bridge operations. */
 export const wasmBridge = {
   initWasm,
@@ -2612,13 +2824,18 @@ export const wasmBridge = {
   disposeWasmWorker,
   fuzzySearch,
   resolveReaction,
+  validateChemicalReaction,
   tcgNewMatch,
   tcgApplyAction,
   tcgAiChooseMove,
+  tcgResolveChain,
   tcgTowerFloor,
   mobaNewMatch,
   mobaStep,
   mobaFindPath,
+  mobaCheckCollisions,
+  mobaEvaluateSkillRange,
+  mobaCalculateReaction,
   mobaBranchingItems,
   mobaEquipLoadout,
   mobaCastForgedSkill,
@@ -2639,6 +2856,7 @@ export const wasmBridge = {
   synergyCompatibleCards,
   synergyCompileSkill,
   synergyValidateLoadout,
+  computeSynergyStatus,
   validateHeroForge,
   computeDragonSpine,
   computeElectronOrbits,

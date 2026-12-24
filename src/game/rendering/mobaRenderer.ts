@@ -11,7 +11,8 @@ import {
   ProjectileEntity,
   AreaOfEffectEntity,
   EnvironmentalZone,
-  SkillSlot
+  SkillSlot,
+  ActiveSkillTelegraph
 } from '../types';
 import { MAP_CONFIG, MAP_OBSTACLES, MAP_BRUSHES } from '../maps/periodicRiftMap';
 import { ParticleEngine } from './particleEngine';
@@ -481,6 +482,9 @@ export class MobaRenderer {
     // 8.5 Draw Dynamic Environmental Surface Zones (Frozen River Bridges, Limewater Pools, Electrified Water)
     this.drawEnvironmentalZones(ctx, engine.environmentalZones);
 
+    // 8.75 Draw Enemy & Ally Skill Telegraph Warnings (Ground Range Circles / Arrows + Cast Bar)
+    this.drawSkillTelegraphs(ctx, engine.activeTelegraphs, engine.heroes);
+
     // 9. Draw Cores & Turrets
     this.drawCores(ctx, engine.cores);
     this.drawTurrets(ctx, engine.turrets);
@@ -511,6 +515,119 @@ export class MobaRenderer {
 
     // 17. Draw Minimap in Corner
     this.renderMinimap(engine);
+  }
+
+  /**
+   * Renders crisp ground Skill Telegraph Warnings (red/amber range circles, directional arrows,
+   * expanding charge fill & overhead cast bar) before enemy/bot skills execute so players can dodge.
+   */
+  drawSkillTelegraphs(
+    ctx: CanvasRenderingContext2D,
+    telegraphs: ActiveSkillTelegraph[],
+    heroes: HeroRuntimeEntity[],
+  ) {
+    if (!telegraphs || telegraphs.length === 0) return;
+
+    for (const tele of telegraphs) {
+      const progress = Math.max(0, Math.min(1, tele.elapsedSeconds / Math.max(0.05, tele.totalCastSeconds)));
+      const isEnemy = tele.team === 'RED';
+      const strokeColor = isEnemy ? 'rgba(248, 113, 113, 0.92)' : 'rgba(56, 189, 248, 0.78)';
+      const fillColor = isEnemy ? 'rgba(239, 68, 68, 0.22)' : 'rgba(14, 165, 233, 0.16)';
+      const chargeFill = isEnemy ? 'rgba(249, 115, 22, 0.36)' : 'rgba(56, 189, 248, 0.28)';
+
+      ctx.save();
+
+      if (tele.shape === 'CIRCLE') {
+        const { x, y } = tele.targetPos;
+        if (this.isInViewport(x, y, tele.radius + 40)) {
+          // Outer warning ring
+          ctx.beginPath();
+          ctx.arc(x, y, tele.radius, 0, Math.PI * 2);
+          ctx.fillStyle = fillColor;
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([8, 6]);
+          ctx.strokeStyle = strokeColor;
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Inner expanding timing fill ring
+          ctx.beginPath();
+          ctx.arc(x, y, Math.max(8, tele.radius * progress), 0, Math.PI * 2);
+          ctx.fillStyle = chargeFill;
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = strokeColor;
+          ctx.stroke();
+
+          // Warning exclamation badge at center
+          ctx.font = 'bold 12px monospace';
+          ctx.fillStyle = '#fef2f2';
+          ctx.textAlign = 'center';
+          ctx.fillText(`⚠ ${tele.slot}: ${tele.skillNameVi}`, x, y - 6);
+        }
+      } else {
+        // Directional LINE / CONE arrow telegraph
+        const dx = tele.targetPos.x - tele.originPos.x;
+        const dy = tele.targetPos.y - tele.originPos.y;
+        const angle = Math.atan2(dy, dx);
+        const len = Math.min(tele.range, Math.max(160, Math.hypot(dx, dy) + 60));
+        const halfW = Math.max(22, tele.width / 2);
+
+        ctx.translate(tele.originPos.x, tele.originPos.y);
+        ctx.rotate(angle);
+
+        // Full lane warning rectangle
+        ctx.fillStyle = fillColor;
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.rect(0, -halfW, len, halfW * 2);
+        ctx.fill();
+        ctx.setLineDash([7, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Expanding charge progress along the arrow
+        ctx.fillStyle = chargeFill;
+        ctx.fillRect(0, -halfW, len * progress, halfW * 2);
+
+        // Directional arrowhead tip
+        ctx.beginPath();
+        ctx.moveTo(len, -halfW * 1.15);
+        ctx.lineTo(len + 26, 0);
+        ctx.lineTo(len, halfW * 1.15);
+        ctx.closePath();
+        ctx.fillStyle = strokeColor;
+        ctx.fill();
+      }
+
+      ctx.restore();
+
+      // Draw crisp cast bar above casting hero
+      const caster = heroes.find(h => h.id === tele.casterId);
+      if (caster && !caster.isDead && this.isInViewport(caster.pos.x, caster.pos.y, 80)) {
+        const barW = 76;
+        const barH = 7;
+        const bx = caster.pos.x - barW / 2;
+        const by = caster.pos.y - 64;
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+        ctx.fillStyle = isEnemy ? '#f97316' : '#38bdf8';
+        ctx.fillRect(bx, by, barW * progress, barH);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(bx - 1, by - 1, barW + 2, barH + 2);
+
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillStyle = isEnemy ? '#fecaca' : '#bae6fd';
+        ctx.textAlign = 'center';
+        ctx.fillText(tele.skillNameVi, caster.pos.x, by - 4);
+        ctx.restore();
+      }
+    }
   }
 
   drawTerrain(ctx: CanvasRenderingContext2D) {

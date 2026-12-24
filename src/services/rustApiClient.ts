@@ -136,8 +136,16 @@ export interface PublicUser {
   xp: number;
   level: number;
   pity_counter: number;
+  pack_pity_counters?: Record<string, number>;
   owned_cards: Record<string, number>;
   owned_items: string[];
+  unlocked_heroes?: string[];
+  unlocked_skins?: string[];
+  unlocked_passives?: string[];
+  unlocked_signature_fx?: string[];
+  claimed_mastery_milestones?: string[];
+  element_mastery_xp?: Record<string, number>;
+  warnings?: UserWarning[];
   equipped: EquippedCosmetics;
   decks: SavedDeck[];
   unlocked_elements: number[];
@@ -204,6 +212,8 @@ export interface BoosterOpenResult {
   cards: string[];
   rarities: CardRarity[];
   pity_triggered: boolean;
+  fakeOutUpgrade?: boolean;
+  fake_out_upgrade?: boolean;
   new_pity_counter: number;
 }
 
@@ -281,10 +291,271 @@ export interface OpenPackResponse {
   pack_id: string;
   count: number;
   packs: BoosterOpenResult[];
+  fakeOutUpgrade?: boolean;
+  fake_out_upgrade?: boolean;
   duplicate_dust_gained: number;
+  duplicate_shards_gained?: number;
+  duplicate_conversions?: Array<{ card_id: string; rarity: CardRarity; shards_gained: number }>;
   pity_counter: number;
+  pity_threshold?: number;
+  pack_pity_counters?: Record<string, number>;
+  drop_rates_used?: BoosterDropRates;
   idempotent_replay: boolean;
   transaction: EconomyTransaction;
+  user: PublicUser;
+}
+
+export interface PackPityInfo {
+  pack_id: string;
+  name_vi: string;
+  current_pity: number;
+  pity_threshold: number;
+  remaining_to_guarantee: number;
+  drop_rates: BoosterDropRates;
+}
+
+export interface PityStatusResponse {
+  global_pity_counter: number;
+  pity_threshold: number;
+  packs: PackPityInfo[];
+}
+
+export interface UserWarning {
+  id: string;
+  reason: string;
+  issued_by: string;
+  created_at: string;
+}
+
+export interface MatchSnapshotRecord {
+  id: string;
+  user_id: string;
+  match_id: string;
+  mode: 'tcg' | 'moba' | string;
+  turn_or_tick: number;
+  state: unknown;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SaveSnapshotInput {
+  match_id: string;
+  mode: 'tcg' | 'moba';
+  turn_or_tick: number;
+  state: unknown;
+  metadata?: Record<string, unknown>;
+}
+
+export interface MatchReplaySummary {
+  id: string;
+  match_id: string;
+  user_id: string;
+  display_name: string;
+  mode: 'tcg' | 'moba' | string;
+  title: string;
+  opponent_name: string;
+  result: 'win' | 'loss' | 'draw' | string;
+  duration_secs: number;
+  format: 'json' | 'binary_b64' | string;
+  event_count: number;
+  summary?: Record<string, unknown>;
+  is_public: boolean;
+  created_at: string;
+}
+
+export interface MatchReplayRecord extends Omit<MatchReplaySummary, 'event_count'> {
+  events: unknown;
+}
+
+export interface SaveReplayInput {
+  match_id?: string;
+  mode: 'tcg' | 'moba';
+  title?: string;
+  opponent_name?: string;
+  result?: 'win' | 'loss' | 'draw';
+  duration_secs?: number;
+  format?: 'json' | 'binary_b64';
+  events: unknown;
+  summary?: Record<string, unknown>;
+  is_public?: boolean;
+}
+
+export interface MatchHistoryRecord {
+  id: string;
+  match_id: string;
+  mode: 'tcg' | 'moba' | string;
+  ranked: boolean;
+  player_ids: string[];
+  winner_id: string | null;
+  summary: Record<string, unknown>;
+  started_at: string;
+  ended_at: string;
+}
+
+export interface MatchmakingStartInput {
+  game_mode: 'tcg' | 'moba';
+  queue_type: 'ai' | 'ranked' | 'casual' | 'custom';
+  ai_difficulty?: 'easy' | 'medium' | 'hard' | 'master';
+  moba_format?: '3v3' | '5v5';
+  hero_id?: string;
+  deck_card_ids?: string[];
+  auto_bot_fill?: boolean;
+  bot_timeout_secs?: number;
+  room_name?: string;
+}
+
+export interface BroadcastBanner {
+  id: string;
+  message: string;
+  severity: 'info' | 'warning' | 'event' | 'maintenance' | string;
+  created_by: string;
+  created_at: string;
+  expires_at: string | null;
+}
+
+export interface CardBalanceOverride {
+  atk?: number | null;
+  hp?: number | null;
+  electron_cost?: number | null;
+}
+
+export interface HeroBalanceOverride {
+  max_hp?: number | null;
+  attack_damage?: number | null;
+  ability_power?: number | null;
+  armor?: number | null;
+  magic_resist?: number | null;
+  move_speed?: number | null;
+  skill_cooldown_mult?: number | null;
+}
+
+export interface LiveCardRecord {
+  id: string;
+  name_vi: string;
+  name_en?: string;
+  symbol_or_formula: string;
+  kind: string;
+  rarity: string;
+  electron_cost: number;
+  atk: number;
+  hp: number;
+  atomic_number?: number | null;
+  family?: string | null;
+  chemical_tag?: string;
+  passive_vi?: string;
+  educational_note_vi?: string;
+  active?: boolean;
+  updated_at?: string;
+}
+
+export interface LiveDeckRecord {
+  id: string;
+  owner_id?: string | null;
+  name_vi: string;
+  name_en?: string;
+  archetype: string;
+  description_vi?: string;
+  card_ids: string[];
+  extra_card_ids?: string[];
+  active?: boolean;
+  updated_at?: string;
+}
+
+export interface LiveHeroRecord {
+  id: string;
+  symbol: string;
+  name_vi: string;
+  name_en?: string;
+  role: string;
+  max_hp: number;
+  max_mana: number;
+  attack_damage: number;
+  ability_power: number;
+  armor: number;
+  magic_resist: number;
+  move_speed: number;
+  attack_range: number;
+  skills?: unknown;
+  active?: boolean;
+  updated_at?: string;
+}
+
+export interface LiveShopItemRecord {
+  id: string;
+  name_vi: string;
+  name_en?: string;
+  category: string;
+  rarity: string;
+  currency: 'Atoms' | 'QuantumCrystals' | 'AtomDust' | string;
+  price: number;
+  description_vi?: string;
+  css_or_vfx_key?: string;
+  active?: boolean;
+  updated_at?: string;
+}
+
+export interface GiftcodeRedemption {
+  id: string;
+  code: string;
+  user_id: string;
+  redemption_seq: number;
+  user_email: string;
+  display_name: string;
+  redeemed_at: string;
+}
+
+export interface AdminMetricsResponse {
+  timestamp: string;
+  online_ccu: number;
+  ccu: number;
+  active_matches: number;
+  active_rooms: number;
+  api_avg_latency_ms: number;
+  ws_avg_latency_ms: number;
+  total_api_requests: number;
+  total_ws_messages: number;
+  uptime_secs: number;
+  storage_backend: string;
+  storage_health?: HealthzResponse['storage_health'];
+  active_broadcast: BroadcastBanner | null;
+  economy: EconomyStats;
+}
+
+export interface AdminInspectUserResponse {
+  user: PublicUser;
+  inventory: {
+    owned_cards: Record<string, number>;
+    owned_items: string[];
+    unlocked_heroes: string[];
+    unlocked_skins: string[];
+    unlocked_passives: string[];
+    unlocked_signature_fx: string[];
+    decks: SavedDeck[];
+  };
+  warnings: UserWarning[];
+  recent_transactions: EconomyTransaction[];
+  match_history: MatchHistoryRecord[];
+  replays_count: number;
+  has_active_snapshot: boolean;
+}
+
+export interface SynergySyncResponse {
+  synced: boolean;
+  newly_unlocked_heroes: string[];
+  newly_unlocked_passives: string[];
+  newly_unlocked_skins: string[];
+  newly_granted_cards: string[];
+  newly_granted_fx: string[];
+  newly_claimed_milestones: string[];
+  rewards_applied: RewardBundle;
+  status: ElementVaultResponse & {
+    unlocked_heroes?: string[];
+    unlocked_passives?: string[];
+    unlocked_skins?: string[];
+    unlocked_signature_fx?: string[];
+    claimed_mastery_milestones?: string[];
+  };
   user: PublicUser;
 }
 
@@ -559,11 +830,17 @@ export interface EconomyStats {
 
 export interface AdminOverviewResponse {
   storage_backend: string;
+  storage_health?: HealthzResponse['storage_health'];
   uptime_secs: number;
   online_ccu: number;
   active_matches: number;
   active_rooms: number;
-  gemini_pool: GeminiPoolHealth;
+  api_avg_latency_ms?: number;
+  ws_avg_latency_ms?: number;
+  total_api_requests?: number;
+  total_ws_messages?: number;
+  active_broadcast?: BroadcastBanner | null;
+  gemini_pool?: GeminiPoolHealth;
   x2_reward_event: boolean;
   x2_event_label: string;
   economy: EconomyStats;
@@ -622,7 +899,11 @@ export interface AdminGrantItemInput {
 
 export interface AdminSendMailInput {
   is_global: boolean;
+  target_type?: 'user' | 'rank_tier' | 'all';
   user_ids?: string[];
+  rank_tier?: string;
+  min_mmr?: number;
+  max_mmr?: number;
   title: string;
   body: string;
   rewards?: Partial<RewardBundle>;
@@ -634,6 +915,7 @@ export interface GiftcodeRecord {
   title: string;
   rewards: RewardBundle;
   max_uses: number;
+  per_user_limit?: number;
   used_count: number;
   active: boolean;
   expires_at: string | null;
@@ -650,11 +932,14 @@ export interface AdminListGiftcodesResponse {
 
 export interface AdminCreateGiftcodeInput {
   code?: string;
+  auto_generate?: boolean;
+  code_length?: number;
   batch_count?: number;
   prefix?: string;
   title?: string;
   rewards: Partial<RewardBundle>;
   max_uses?: number;
+  per_user_limit?: number;
   expires_at?: string;
   expires_in_hours?: number;
 }
@@ -718,6 +1003,13 @@ export interface HealthzResponse {
     last_error?: string;
     hint?: string;
   };
+  ccu?: number;
+  online_ccu?: number;
+  active_rooms?: number;
+  active_matches?: number;
+  api_avg_latency_ms?: number;
+  ws_avg_latency_ms?: number;
+  total_api_requests?: number;
   uptime_secs: number;
   catalog?: Record<string, unknown>;
 }
@@ -1657,31 +1949,306 @@ export class RustApiClient {
     });
   }
 
-  public async adminGetAuditLogs(page = 1, limit = 50): Promise<AdminAuditLogsResponse> {
+  public async adminGetAuditLogs(
+    page = 1,
+    limit = 50,
+    filters?: { action?: string; actor?: string },
+  ): Promise<AdminAuditLogsResponse> {
     const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (filters?.action?.trim()) params.set('action', filters.action.trim());
+    if (filters?.actor?.trim()) params.set('actor', filters.actor.trim());
     return this.requestJson<AdminAuditLogsResponse>(
-      `/api/v4/admin/audit-logs?${params.toString()}`,
+      `/api/admin/audit-logs?${params.toString()}`,
       { method: 'GET' },
     );
   }
 
+  public async adminGetMetrics(): Promise<AdminMetricsResponse> {
+    return this.requestJson<AdminMetricsResponse>('/api/admin/metrics', { method: 'GET' });
+  }
+
+  public async adminInspectUser(userId: string): Promise<AdminInspectUserResponse> {
+    return this.requestJson<AdminInspectUserResponse>(
+      `/api/admin/users/${encodeURIComponent(userId)}`,
+      { method: 'GET' },
+    );
+  }
+
+  public async adminWarnUser(
+    userId: string,
+    reason: string,
+    sendMail = true,
+  ): Promise<{ warning: UserWarning; user: PublicUser }> {
+    return this.requestJson<{ warning: UserWarning; user: PublicUser }>(
+      `/api/admin/users/${encodeURIComponent(userId)}/warn`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason, send_mail: sendMail }),
+      },
+    );
+  }
+
+  public async adminSendBroadcast(payload: {
+    message?: string;
+    severity?: 'info' | 'warning' | 'event' | 'maintenance';
+    duration_secs?: number;
+    clear?: boolean;
+  }): Promise<{ sent?: boolean; cleared?: boolean; banner: BroadcastBanner | null }> {
+    return this.requestJson('/api/admin/broadcast', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async adminGetGiftcodeRedemptions(
+    code: string,
+    page = 1,
+    limit = 50,
+  ): Promise<{
+    code: string;
+    page: number;
+    limit: number;
+    total: number;
+    redemptions: GiftcodeRedemption[];
+  }> {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    return this.requestJson(
+      `/api/admin/giftcodes/${encodeURIComponent(code)}/redemptions?${params.toString()}`,
+      { method: 'GET' },
+    );
+  }
+
+  // Live-Ops Content & Balance Overrides CRUD
+  public async adminListLiveCards(): Promise<{ count: number; cards: LiveCardRecord[] }> {
+    return this.requestJson('/api/admin/content/cards', { method: 'GET' });
+  }
+
+  public async adminUpsertLiveCard(card: LiveCardRecord): Promise<{ card: LiveCardRecord }> {
+    return this.requestJson('/api/admin/content/cards', {
+      method: 'POST',
+      body: JSON.stringify(card),
+    });
+  }
+
+  public async adminDeleteLiveCard(cardId: string): Promise<{ deleted: boolean; id: string }> {
+    return this.requestJson(`/api/admin/content/cards/${encodeURIComponent(cardId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  public async adminListLiveDecks(): Promise<{ count: number; decks: LiveDeckRecord[] }> {
+    return this.requestJson('/api/admin/content/decks', { method: 'GET' });
+  }
+
+  public async adminUpsertLiveDeck(deck: LiveDeckRecord): Promise<{ deck: LiveDeckRecord }> {
+    return this.requestJson('/api/admin/content/decks', {
+      method: 'POST',
+      body: JSON.stringify(deck),
+    });
+  }
+
+  public async adminDeleteLiveDeck(deckId: string): Promise<{ deleted: boolean; id: string }> {
+    return this.requestJson(`/api/admin/content/decks/${encodeURIComponent(deckId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  public async adminListLiveHeroes(): Promise<{ count: number; heroes: LiveHeroRecord[] }> {
+    return this.requestJson('/api/admin/content/heroes', { method: 'GET' });
+  }
+
+  public async adminUpsertLiveHero(hero: LiveHeroRecord): Promise<{ hero: LiveHeroRecord }> {
+    return this.requestJson('/api/admin/content/heroes', {
+      method: 'POST',
+      body: JSON.stringify(hero),
+    });
+  }
+
+  public async adminDeleteLiveHero(heroId: string): Promise<{ deleted: boolean; id: string }> {
+    return this.requestJson(`/api/admin/content/heroes/${encodeURIComponent(heroId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  public async adminListLiveShopItems(): Promise<{ count: number; items: LiveShopItemRecord[] }> {
+    return this.requestJson('/api/admin/content/shop-items', { method: 'GET' });
+  }
+
+  public async adminUpsertLiveShopItem(
+    item: LiveShopItemRecord,
+  ): Promise<{ item: LiveShopItemRecord }> {
+    return this.requestJson('/api/admin/content/shop-items', {
+      method: 'POST',
+      body: JSON.stringify(item),
+    });
+  }
+
+  public async adminDeleteLiveShopItem(itemId: string): Promise<{ deleted: boolean; id: string }> {
+    return this.requestJson(`/api/admin/content/shop-items/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  public async adminGetBalance(): Promise<{
+    card_balance_overrides: Record<string, CardBalanceOverride>;
+    hero_balance_overrides: Record<string, HeroBalanceOverride>;
+    pack_rate_overrides: Record<string, BoosterDropRates>;
+    booster_rate_override: BoosterDropRates | null;
+    shop_price_overrides: Record<string, number>;
+    updated_at: string;
+  }> {
+    return this.requestJson('/api/admin/balance', { method: 'GET' });
+  }
+
+  public async adminUpdateBalance(payload: {
+    card_balance_overrides?: Record<string, CardBalanceOverride>;
+    hero_balance_overrides?: Record<string, HeroBalanceOverride>;
+    pack_rate_overrides?: Record<string, BoosterDropRates>;
+    booster_rate_override?: BoosterDropRates | null;
+    shop_price_overrides?: Record<string, number>;
+  }): Promise<Record<string, unknown>> {
+    return this.requestJson('/api/admin/balance', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  }
+
   // ==========================================================================
-  // 7. HERO FORGE AI & SSRF-HARDENED AUDIO PROXY
+  // 7. MATCHMAKING, SNAPSHOTS (AUTO-RECONNECT), REPLAYS, PITY & BROADCAST
   // ==========================================================================
 
-  public async forgeHeroAi(
-    prompt: string,
-    elementSymbol?: string,
-    preferredRole?: string,
-  ): Promise<HeroForgeResponse> {
-    return this.requestJson<HeroForgeResponse>('/api/v4/ai/hero-forge', {
+  public async getPityStatus(): Promise<PityStatusResponse> {
+    return this.requestJson<PityStatusResponse>('/api/v4/shop/pity', { method: 'GET' });
+  }
+
+  public async getActiveBroadcast(): Promise<{ active: boolean; banner: BroadcastBanner | null }> {
+    return this.requestJson('/api/broadcast/active', { method: 'GET', skipAuth: true });
+  }
+
+  public async saveMatchSnapshot(
+    payload: SaveSnapshotInput,
+  ): Promise<{ saved: boolean; snapshot: MatchSnapshotRecord }> {
+    return this.requestJson('/api/matches/snapshot', {
       method: 'POST',
-      body: JSON.stringify({
-        prompt,
-        preferred_element: elementSymbol?.trim() || undefined,
-        preferred_role: preferredRole?.trim() || undefined,
-      }),
+      body: JSON.stringify(payload),
     });
+  }
+
+  public async getMatchSnapshot(
+    mode?: 'tcg' | 'moba',
+  ): Promise<{ has_snapshot: boolean; snapshot: MatchSnapshotRecord | null }> {
+    const qs = mode ? `?mode=${encodeURIComponent(mode)}` : '';
+    return this.requestJson(`/api/matches/snapshot${qs}`, { method: 'GET' });
+  }
+
+  public async clearMatchSnapshot(
+    mode?: 'tcg' | 'moba',
+  ): Promise<{ cleared: boolean; deleted_count: number }> {
+    const qs = mode ? `?mode=${encodeURIComponent(mode)}` : '';
+    return this.requestJson(`/api/matches/snapshot${qs}`, { method: 'DELETE' });
+  }
+
+  public async saveMatchReplay(payload: SaveReplayInput): Promise<{ replay: MatchReplayRecord }> {
+    return this.requestJson('/api/matches/replays', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async listMatchReplays(
+    mode?: 'tcg' | 'moba',
+    page = 1,
+    limit = 20,
+  ): Promise<{ page: number; limit: number; total: number; replays: MatchReplaySummary[] }> {
+    const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+    if (mode) params.set('mode', mode);
+    return this.requestJson(`/api/matches/replays?${params.toString()}`, { method: 'GET' });
+  }
+
+  public async getMatchReplay(replayId: string): Promise<{ replay: MatchReplayRecord }> {
+    return this.requestJson(`/api/matches/replays/${encodeURIComponent(replayId)}`, {
+      method: 'GET',
+    });
+  }
+
+  public async deleteMatchReplay(replayId: string): Promise<{ deleted: boolean; id: string }> {
+    return this.requestJson(`/api/matches/replays/${encodeURIComponent(replayId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  public async startMatchmaking(
+    payload: MatchmakingStartInput,
+  ): Promise<Record<string, unknown>> {
+    return this.requestJson('/api/matches/matchmaking/start', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async createCustomRoom(
+    gameMode: 'tcg' | 'moba',
+    roomName?: string,
+    deckCardIds?: string[],
+  ): Promise<{ room_code: string; game_mode: string; host_user_id: string; host_name: string }> {
+    return this.requestJson('/api/matches/rooms', {
+      method: 'POST',
+      body: JSON.stringify({ game_mode: gameMode, room_name: roomName, deck_card_ids: deckCardIds }),
+    });
+  }
+
+  public async joinCustomRoom(
+    roomCode: string,
+    deckCardIds?: string[],
+  ): Promise<{
+    room_code: string;
+    game_mode: string;
+    host_user_id: string;
+    members: Array<{ user_id: string; display_name: string; rank_mmr: number }>;
+  }> {
+    return this.requestJson(`/api/matches/rooms/${encodeURIComponent(roomCode)}/join`, {
+      method: 'POST',
+      body: JSON.stringify({ deck_card_ids: deckCardIds }),
+    });
+  }
+
+  public async getMatchHistory(
+    limit = 20,
+  ): Promise<{ count: number; matches: MatchHistoryRecord[] }> {
+    return this.requestJson(`/api/matches/history?limit=${limit}`, { method: 'GET' });
+  }
+
+  public async recordMatchHistory(payload: {
+    match_id?: string;
+    mode: 'tcg' | 'moba';
+    ranked?: boolean;
+    opponent_id?: string;
+    won: boolean;
+    summary?: Record<string, unknown>;
+  }): Promise<{ match: MatchHistoryRecord }> {
+    return this.requestJson('/api/matches/record', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  public async getSynergyStatus(): Promise<ElementVaultResponse & Record<string, unknown>> {
+    return this.requestJson('/api/synergy/status', { method: 'GET' });
+  }
+
+  public async syncSynergy(payload?: {
+    moba_mastery_gains?: Array<{ symbol?: string; hero_id?: string; xp: number }>;
+    symbol?: string;
+    hero_id?: string;
+    xp_gained?: number;
+  }): Promise<SynergySyncResponse> {
+    const res = await this.requestJson<SynergySyncResponse>('/api/synergy/sync', {
+      method: 'POST',
+      idempotencyKey: generateIdempotencyKey(),
+      body: JSON.stringify(payload ?? {}),
+    });
+    if (res.user) this.setCachedUser(res.user);
+    return res;
   }
 
   /**

@@ -1,13 +1,24 @@
-// Interactive Drag-to-Tear / Click-to-Rip Booster Pack Gacha Modal for ELEMENTA v4.0 / v4.5
-// Features: tension shake, rarity light burst (Blue/Purple/Gold/Nebula Red),
-// sequential VfxCard3D flip, Mythic fireworks Canvas2D, and Pity x/10 Legendary tracker.
+// Interactive 3D Booster Pack Opening Modal for ELEMENTA
+// Features: Floating reflective 3D BoosterPack3D, mouse+touch swipe energy-beam tearing,
+// rarity-morphing vertical light pillar, accelerating heartbeat audio, dramatic Fake-out Upgrade
+// (purple pillar cracks & explodes into gold/rainbow), individual or Flip-All / Skip reveal,
+// transparent Pity Counter, and automatic Duplicate-to-Shard conversion readout.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Sparkles, X, Zap, ShieldCheck, Layers, RotateCw } from 'lucide-react';
+import {
+  FastForward,
+  RotateCw,
+  ShieldCheck,
+  Sparkles,
+  X,
+  Zap,
+} from 'lucide-react';
 import type { CardRarity } from '../services/wasmBridge';
 import { VfxCard3D } from './VfxCard3D';
 import { LivingVfxEngine } from './livingVfxEngine';
-import { soundManagerV4 } from './soundManagerV4';
+import { adaptiveAudio } from './soundManagerV4';
+import { BoosterPack3D, type BoosterElementTheme } from './ThreeSceneViews';
+import { triggerBloomFlash, triggerFx } from './particleShaderEngine';
 
 export interface BoosterRevealCard {
   id: string;
@@ -27,18 +38,21 @@ export interface BoosterTearModalProps {
   onClose: () => void;
   packName?: string;
   packId?: string;
+  elementTheme?: BoosterElementTheme;
   cards: BoosterRevealCard[];
-  /** Current pity count after opening (`0..10`). */
+  /** Current pity count after opening (`0..pityThreshold`). */
   pityCounter: number;
   pityThreshold?: number;
   pityTriggered?: boolean;
+  /** Optional server-authoritative Fake-out Upgrade flag (purple -> gold/rainbow shatter). */
+  fakeOutUpgrade?: boolean;
   duplicateDustGained?: number;
   onOpenAnother?: () => void;
   canOpenAnother?: boolean;
   isLoading?: boolean;
 }
 
-type ModalPhase = 'sealed' | 'burst' | 'reveal';
+type ModalPhase = 'sealed' | 'buildup' | 'fakeout' | 'burst' | 'reveal';
 
 const RARITY_RANK: Record<CardRarity, number> = {
   Common: 1,
@@ -48,10 +62,19 @@ const RARITY_RANK: Record<CardRarity, number> = {
   MythicIsotope: 5,
 };
 
+const RARITY_SEQUENCE: readonly CardRarity[] = [
+  'Common',
+  'Rare',
+  'Epic',
+  'Legendary',
+  'MythicIsotope',
+];
+
 const RARITY_THEME: Record<
   CardRarity,
   {
     label_vi: string;
+    pillarBg: string;
     burstBg: string;
     ringColor: string;
     badgeClass: string;
@@ -60,6 +83,7 @@ const RARITY_THEME: Record<
 > = {
   Common: {
     label_vi: 'Thường',
+    pillarBg: 'linear-gradient(180deg, rgba(148,163,184,0.12), rgba(226,232,240,0.88), rgba(148,163,184,0.12))',
     burstBg: 'radial-gradient(circle, rgba(148,163,184,0.85) 0%, rgba(15,23,42,0) 70%)',
     ringColor: '#94A3B8',
     badgeClass: 'bg-slate-700 text-slate-100',
@@ -67,6 +91,7 @@ const RARITY_THEME: Record<
   },
   Rare: {
     label_vi: 'Hiếm',
+    pillarBg: 'linear-gradient(180deg, rgba(56,189,248,0.18), rgba(125,211,252,0.95), rgba(14,165,233,0.18))',
     burstBg: 'radial-gradient(circle, rgba(56,189,248,0.95) 0%, rgba(14,165,233,0.25) 45%, rgba(15,23,42,0) 74%)',
     ringColor: '#38BDF8',
     badgeClass: 'bg-sky-500 text-slate-950',
@@ -74,6 +99,7 @@ const RARITY_THEME: Record<
   },
   Epic: {
     label_vi: 'Sử Thi',
+    pillarBg: 'linear-gradient(180deg, rgba(168,85,247,0.2), rgba(232,121,249,0.96), rgba(147,51,234,0.2))',
     burstBg: 'radial-gradient(circle, rgba(192,132,252,0.98) 0%, rgba(147,51,234,0.3) 48%, rgba(15,23,42,0) 75%)',
     ringColor: '#C084FC',
     badgeClass: 'bg-fuchsia-500 text-white',
@@ -81,45 +107,75 @@ const RARITY_THEME: Record<
   },
   Legendary: {
     label_vi: 'Huyền Thoại',
-    burstBg: 'radial-gradient(circle, rgba(253,224,71,1) 0%, rgba(245,158,11,0.4) 50%, rgba(15,23,42,0) 76%)',
+    pillarBg: 'linear-gradient(180deg, rgba(245,158,11,0.22), rgba(254,240,138,1), rgba(245,158,11,0.25))',
+    burstBg: 'radial-gradient(circle, rgba(253,224,71,1) 0%, rgba(245,158,11,0.42) 50%, rgba(15,23,42,0) 76%)',
     ringColor: '#FBBF24',
     badgeClass: 'bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950',
     symbolColor: 'text-amber-300',
   },
   MythicIsotope: {
     label_vi: 'Thần Thoại',
-    burstBg: 'radial-gradient(circle, rgba(244,63,94,1) 0%, rgba(251,191,36,0.48) 38%, rgba(139,92,246,0.25) 58%, rgba(15,23,42,0) 78%)',
+    pillarBg:
+      'linear-gradient(180deg, rgba(244,63,94,0.3), rgba(251,191,36,0.98), rgba(34,211,238,0.95), rgba(168,85,247,0.3))',
+    burstBg:
+      'radial-gradient(circle, rgba(244,63,94,1) 0%, rgba(251,191,36,0.48) 38%, rgba(34,211,238,0.32) 58%, rgba(15,23,42,0) 78%)',
     ringColor: '#F43F5E',
     badgeClass: 'bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 text-slate-950',
     symbolColor: 'text-rose-300',
   },
 };
 
+function inferElementTheme(packId?: string, packName?: string): BoosterElementTheme {
+  const key = `${packId ?? ''} ${packName ?? ''}`.toLowerCase();
+  if (key.includes('alkali') || key.includes('kiềm') || key.includes('metal')) return 'alkali';
+  if (key.includes('halogen') || key.includes('phi kim')) return 'halogen';
+  if (key.includes('radio') || key.includes('mythic') || key.includes('phóng xạ')) return 'radioactive';
+  if (key.includes('acid') || key.includes('axit')) return 'acid';
+  if (key.includes('organic') || key.includes('hữu cơ')) return 'organic';
+  if (key.includes('noble') || key.includes('khí hiếm')) return 'noble';
+  if (key.includes('transition') || key.includes('chuyển tiếp')) return 'transition';
+  return 'quantum';
+}
+
 export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
   isOpen,
   onClose,
   packName = 'Gói Nguyên Tố',
+  packId,
+  elementTheme,
   cards,
   pityCounter,
   pityThreshold = 10,
   pityTriggered = false,
+  fakeOutUpgrade,
   duplicateDustGained = 0,
   onOpenAnother,
   canOpenAnother = true,
   isLoading = false,
 }) => {
   const [phase, setPhase] = useState<ModalPhase>('sealed');
-  const [tearProgress, setTearProgress] = useState(0); // 0..1
+  const [tearProgress, setTearProgress] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [beamLine, setBeamLine] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(
+    null,
+  );
+  const [pillarRarity, setPillarRarity] = useState<CardRarity>('Common');
+  const [cracking, setCracking] = useState(false);
   const [flippedIndices, setFlippedIndices] = useState<number[]>([]);
 
-  const tearTrackRef = useRef<HTMLDivElement | null>(null);
+  const packStageRef = useRef<HTMLDivElement | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const fwCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const vfxRef = useRef<LivingVfxEngine | null>(null);
-  const burstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const timersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
+
+  const resolvedTheme = useMemo(
+    () => elementTheme ?? inferElementTheme(packId, packName),
+    [elementTheme, packId, packName],
+  );
 
   const highestRarity: CardRarity = useMemo(() => {
-    let best: CardRarity = 'Rare';
+    let best: CardRarity = 'Common';
     for (const c of cards) {
       if (RARITY_RANK[c.rarity] > RARITY_RANK[best]) {
         best = c.rarity;
@@ -128,17 +184,40 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
     return best;
   }, [cards]);
 
-  // Reset modal phase whenever a new pack opens
+  const shouldFakeOut = useMemo(() => {
+    if (fakeOutUpgrade !== undefined) {
+      return fakeOutUpgrade && (highestRarity === 'Legendary' || highestRarity === 'MythicIsotope');
+    }
+    return highestRarity === 'Legendary' || highestRarity === 'MythicIsotope';
+  }, [fakeOutUpgrade, highestRarity]);
+
+  const clearTimers = useCallback(() => {
+    for (const t of timersRef.current) clearTimeout(t);
+    timersRef.current = [];
+  }, []);
+
+  const schedule = useCallback((fn: () => void, ms: number) => {
+    const t = setTimeout(fn, ms);
+    timersRef.current.push(t);
+  }, []);
+
+  // Reset modal whenever opened or new cards arrive
   useEffect(() => {
     if (!isOpen) return;
+    clearTimers();
     setPhase('sealed');
     setTearProgress(0);
     setDragging(false);
+    setBeamLine(null);
+    setPillarRarity('Common');
+    setCracking(false);
     setFlippedIndices([]);
+    adaptiveAudio.unlock();
+    adaptiveAudio.setContext('gacha');
     return () => {
-      if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
+      clearTimers();
     };
-  }, [isOpen, cards]);
+  }, [isOpen, cards, clearTimers]);
 
   // Attach fireworks canvas VFX engine while modal is open
   useEffect(() => {
@@ -168,46 +247,128 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
     if (!isLeg) return;
 
     engine.triggerMythicFireworks(rect.width * 0.5, rect.height * 0.42, isMythic);
-    setTimeout(() => {
-      engine.triggerMythicFireworks(rect.width * 0.28, rect.height * 0.35, isMythic);
-      engine.triggerMythicFireworks(rect.width * 0.72, rect.height * 0.35, isMythic);
+    schedule(() => {
+      engine.triggerMythicFireworks(rect.width * 0.25, rect.height * 0.35, isMythic);
+      engine.triggerMythicFireworks(rect.width * 0.75, rect.height * 0.35, isMythic);
     }, 240);
-  }, []);
+  }, [schedule]);
+
+  const skipToRevealAll = useCallback(() => {
+    clearTimers();
+    setDragging(false);
+    setBeamLine(null);
+    setCracking(false);
+    setPillarRarity(highestRarity);
+    setPhase('reveal');
+    setFlippedIndices(cards.map((_, idx) => idx));
+    adaptiveAudio.playRarityFanfare(highestRarity);
+    if (highestRarity === 'Legendary' || highestRarity === 'MythicIsotope') {
+      fireCelebration(highestRarity);
+    }
+  }, [clearTimers, highestRarity, cards, fireCelebration]);
 
   const completeRip = useCallback(() => {
     if (phase !== 'sealed' || isLoading || cards.length === 0) return;
+    clearTimers();
     setDragging(false);
+    setBeamLine(null);
     setTearProgress(1);
-    setPhase('burst');
-    soundManagerV4.playSfx('pack_rip');
+    setPhase('buildup');
+    adaptiveAudio.playSfx('pack_rip');
+    triggerFx('fx_ui_click_quantum', { x: 0.5, y: 0.45, intensity: 1.4 });
 
-    if (highestRarity === 'Legendary' || highestRarity === 'MythicIsotope') {
-      setTimeout(() => {
-        soundManagerV4.playSfx('pack_reveal_legendary');
-        fireCelebration(highestRarity);
-      }, 180);
+    // Light Pillar morphing buildup with accelerating heartbeat!
+    const targetRank = shouldFakeOut ? RARITY_RANK.Epic : RARITY_RANK[highestRarity];
+    let elapsed = 0;
+    const stepDelays = [160, 320, 260, 220, 180];
+
+    for (let rank = 1; rank <= targetRank; rank++) {
+      const r = RARITY_SEQUENCE[rank - 1];
+      const intensity = rank / 5;
+      elapsed += stepDelays[rank - 1] ?? 200;
+      schedule(() => {
+        setPillarRarity(r);
+        adaptiveAudio.playPackHeartbeat(intensity);
+      }, elapsed);
     }
 
-    if (burstTimerRef.current) clearTimeout(burstTimerRef.current);
-    burstTimerRef.current = setTimeout(() => {
-      setPhase('reveal');
-    }, 520);
-  }, [phase, isLoading, cards.length, highestRarity, fireCelebration]);
+    if (shouldFakeOut) {
+      // Dramatic Fake-out Upgrade: Purple pillar hesitates -> fractures -> SHATTERS into Gold/Rainbow!
+      schedule(() => {
+        setPhase('fakeout');
+        setCracking(true);
+        adaptiveAudio.playPackHeartbeat(0.95);
+      }, elapsed + 280);
 
-  const updateDragFromClientX = useCallback(
-    (clientX: number) => {
-      const track = tearTrackRef.current;
-      if (!track) return;
-      const rect = track.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-      setTearProgress(ratio);
-      if (ratio >= 0.72) {
-        completeRip();
-      }
-    },
-    [completeRip],
-  );
+      schedule(() => {
+        setCracking(false);
+        setPillarRarity(highestRarity);
+        setPhase('burst');
+        adaptiveAudio.playFakeoutShatter();
+        triggerFx('fx_pack_fakeout_upgrade', { x: 0.5, y: 0.46, intensity: 1.5 });
+        triggerBloomFlash(RARITY_THEME[highestRarity].ringColor, 380, 0.55);
+        fireCelebration(highestRarity);
+      }, elapsed + 820);
+
+      schedule(() => {
+        setPhase('reveal');
+      }, elapsed + 1450);
+    } else {
+      schedule(() => {
+        setPhase('burst');
+        adaptiveAudio.playRarityFanfare(highestRarity);
+        triggerBloomFlash(RARITY_THEME[highestRarity].ringColor, 300, 0.38);
+        if (highestRarity === 'Legendary' || highestRarity === 'MythicIsotope') {
+          fireCelebration(highestRarity);
+        }
+      }, elapsed + 260);
+
+      schedule(() => {
+        setPhase('reveal');
+      }, elapsed + 820);
+    }
+  }, [phase, isLoading, cards.length, clearTimers, shouldFakeOut, highestRarity, schedule, fireCelebration]);
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (phase !== 'sealed' || isLoading || cards.length === 0) return;
+    const rect = packStageRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    swipeStartRef.current = { x, y };
+    setDragging(true);
+    setBeamLine({ x1: x, y1: y, x2: x, y2: y });
+    adaptiveAudio.unlock();
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging || phase !== 'sealed') return;
+    const rect = packStageRef.current?.getBoundingClientRect();
+    const start = swipeStartRef.current;
+    if (!rect || !start) return;
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    setBeamLine({ x1: start.x, y1: start.y, x2: x, y2: y });
+
+    const dx = Math.abs(x - start.x);
+    const ratio = Math.max(0, Math.min(1, dx / Math.max(120, rect.width * 0.58)));
+    setTearProgress(ratio);
+
+    if (ratio >= 0.72) {
+      completeRip();
+    }
+  };
+
+  const handleStagePointerUp = () => {
+    if (phase !== 'sealed') return;
+    if (tearProgress < 0.72) {
+      setDragging(false);
+      setTearProgress(0);
+      setBeamLine(null);
+      swipeStartRef.current = null;
+    }
+  };
 
   const flipCard = useCallback(
     (idx: number) => {
@@ -216,10 +377,10 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
         const card = cards[idx];
         if (card) {
           if (card.rarity === 'Legendary' || card.rarity === 'MythicIsotope') {
-            soundManagerV4.playSfx('pack_reveal_legendary');
+            adaptiveAudio.playRarityFanfare(card.rarity);
             fireCelebration(card.rarity);
           } else {
-            soundManagerV4.playSfx('card_draw');
+            adaptiveAudio.playSfx('card_draw');
           }
         }
         return [...prev, idx];
@@ -231,27 +392,31 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
   const flipAll = useCallback(() => {
     const unflipped = cards.map((_, i) => i).filter((i) => !flippedIndices.includes(i));
     unflipped.forEach((idx, order) => {
-      setTimeout(() => {
+      schedule(() => {
         flipCard(idx);
-      }, order * 110);
+      }, order * 95);
     });
-  }, [cards, flippedIndices, flipCard]);
+  }, [cards, flippedIndices, flipCard, schedule]);
 
   if (!isOpen) return null;
 
-  const rarityTheme = RARITY_THEME[highestRarity];
+  const activePillarTheme = RARITY_THEME[pillarRarity];
   const allFlipped = cards.length > 0 && flippedIndices.length >= cards.length;
   const clampedPity = Math.max(0, Math.min(pityThreshold, pityCounter));
-  const shakePx = dragging ? tearProgress * 5 : 0;
+  const totalDupShards =
+    duplicateDustGained > 0
+      ? duplicateDustGained
+      : cards.reduce((acc, c) => acc + (c.isDuplicate ? c.dustYield ?? 15 : 0), 0);
+  const duplicateCount = cards.filter((c) => c.isDuplicate).length;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-md p-3 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/92 backdrop-blur-md p-3 sm:p-6 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={packName}
     >
-      {/* Full-Modal Mythic Fireworks Canvas */}
+      {/* Full-Modal Celebration Fireworks Canvas */}
       <canvas
         ref={fwCanvasRef}
         aria-hidden="true"
@@ -269,83 +434,106 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
             </h2>
             {pityTriggered && (
               <span className="rounded-full bg-amber-400/20 border border-amber-400/60 px-2 py-0.5 text-[11px] font-bold text-amber-300 shrink-0">
-                BẢO HIỂM LEGENDARY
+                BẢO HIỂM HUYỀN THOẠI
               </span>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {phase !== 'reveal' && cards.length > 0 && (
+              <button
+                type="button"
+                onClick={skipToRevealAll}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1.5 text-xs font-bold text-slate-200 hover:border-cyan-400 hover:text-white transition"
+              >
+                <FastForward className="h-3.5 w-3.5" />
+                <span>Bỏ qua</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Đóng"
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
-        {/* Interactive Stage */}
-        <div className="relative min-h-[360px] sm:min-h-[400px] flex flex-col items-center justify-center px-3 py-5 sm:px-6">
-          {/* PHASE 1: SEALED BOOSTER PACK (DRAG-TO-TEAR OR CLICK-TO-RIP) */}
+        {/* Interactive 3D Stage */}
+        <div className="relative min-h-[390px] sm:min-h-[430px] flex flex-col items-center justify-center px-3 py-5 sm:px-6 overflow-hidden">
+          {/* PHASE 1: FLOATING 3D BOOSTER PACK + SWIPE ENERGY BEAM TO TEAR */}
           {phase === 'sealed' && (
-            <div className="flex flex-col items-center gap-5 w-full max-w-xs">
+            <div className="flex flex-col items-center gap-4 w-full max-w-sm">
               <div
-                className="relative w-52 sm:w-60 aspect-[3/4] rounded-2xl border-2 border-cyan-400/70 bg-gradient-to-b from-slate-800 via-indigo-950 to-slate-950 shadow-[0_0_40px_rgba(56,189,248,0.35)] overflow-hidden select-none"
-                style={{
-                  transform: dragging
-                    ? `translate(${((Math.sin(tearProgress * 45) * shakePx)).toFixed(1)}px, ${(
-                        Math.cos(tearProgress * 38) * shakePx
-                      ).toFixed(1)}px) scale(${1 + tearProgress * 0.04})`
-                    : undefined,
-                  transition: dragging ? 'none' : 'transform 200ms ease',
-                }}
+                ref={packStageRef}
+                onPointerDown={handleStagePointerDown}
+                onPointerMove={handleStagePointerMove}
+                onPointerUp={handleStagePointerUp}
+                onPointerCancel={handleStagePointerUp}
+                className="relative h-72 w-72 sm:h-80 sm:w-80 rounded-2xl border border-cyan-500/30 bg-radial from-slate-900 via-slate-950 to-slate-950 overflow-hidden cursor-ew-resize touch-none select-none"
               >
-                {/* Interactive Tear Strip */}
-                <div
-                  ref={tearTrackRef}
-                  onPointerDown={(e) => {
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    setDragging(true);
-                    updateDragFromClientX(e.clientX);
-                  }}
-                  onPointerMove={(e) => {
-                    if (!dragging) return;
-                    updateDragFromClientX(e.clientX);
-                  }}
-                  onPointerUp={() => {
-                    if (tearProgress < 0.72) {
-                      setDragging(false);
-                      setTearProgress(0);
-                    }
-                  }}
-                  onPointerCancel={() => {
-                    setDragging(false);
-                    setTearProgress(0);
-                  }}
-                  className="relative z-20 h-12 w-full border-b-2 border-dashed border-amber-300/80 bg-gradient-to-r from-cyan-500/25 via-amber-400/25 to-fuchsia-500/25 flex items-center justify-between px-3 cursor-ew-resize touch-none"
-                >
-                  <div
-                    className="absolute inset-y-0 left-0 bg-amber-400/45 transition-[width] duration-75"
-                    style={{ width: `${Math.round(tearProgress * 100)}%` }}
-                  />
-                  <span className="relative z-10 text-[11px] font-black uppercase tracking-wider text-amber-200">
-                    Kéo Xé →
+                {/* Live Three.js 3D Reflective Foil Booster Pack */}
+                <BoosterPack3D
+                  packName={packName}
+                  elementTheme={resolvedTheme}
+                  rarityGlow={highestRarity === 'Common' ? 'Rare' : highestRarity}
+                  tearProgress={tearProgress}
+                  isTearing={dragging}
+                />
+
+                {/* Swipe Guide Banner */}
+                <div className="pointer-events-none absolute top-3 inset-x-3 flex items-center justify-between rounded-full border border-amber-300/50 bg-slate-950/75 px-3 py-1 backdrop-blur-sm">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-amber-300">
+                    Vuốt Tia Năng Lượng Để Xé →
                   </span>
-                  <span className="relative z-10 font-mono text-xs font-bold text-white">
+                  <span className="font-mono text-xs font-extrabold text-cyan-300">
                     {Math.round(tearProgress * 100)}%
                   </span>
                 </div>
 
-                {/* Foil Pack Artwork */}
-                <div className="flex flex-col items-center justify-center h-[calc(100%-3rem)] p-4 text-center">
-                  <div className="h-20 w-20 rounded-full border-2 border-cyan-300/60 bg-cyan-500/15 flex items-center justify-center shadow-[0_0_24px_rgba(56,189,248,0.45)] mb-3">
-                    <Layers className="h-10 w-10 text-cyan-300" />
-                  </div>
-                  <div className="text-lg font-black tracking-wide text-white uppercase">
-                    ELEMENTA
-                  </div>
-                  <div className="mt-1 rounded-full bg-slate-900/90 border border-slate-700 px-2.5 py-0.5 text-xs font-bold text-cyan-300">
-                    {cards.length || 5} Lá Bài
-                  </div>
+                {/* Active Energy Beam Laser Slash SVG Overlay */}
+                {beamLine && (
+                  <svg className="pointer-events-none absolute inset-0 h-full w-full z-20">
+                    <defs>
+                      <filter id="energyBeamGlow">
+                        <feGaussianBlur stdDeviation="4" result="blur" />
+                        <feMerge>
+                          <feMergeNode in="blur" />
+                          <feMergeNode in="SourceGraphic" />
+                        </feMerge>
+                      </filter>
+                    </defs>
+                    <line
+                      x1={beamLine.x1}
+                      y1={beamLine.y1}
+                      x2={beamLine.x2}
+                      y2={beamLine.y2}
+                      stroke="#38BDF8"
+                      strokeWidth="10"
+                      strokeLinecap="round"
+                      opacity="0.55"
+                      filter="url(#energyBeamGlow)"
+                    />
+                    <line
+                      x1={beamLine.x1}
+                      y1={beamLine.y1}
+                      x2={beamLine.x2}
+                      y2={beamLine.y2}
+                      stroke="#FEF08A"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                    />
+                    <circle cx={beamLine.x2} cy={beamLine.y2} r="9" fill="#FFFFFF" filter="url(#energyBeamGlow)" />
+                  </svg>
+                )}
+
+                {/* Progress Bar at Bottom of 3D Stage */}
+                <div className="pointer-events-none absolute bottom-3 inset-x-4 h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-cyan-400 via-amber-300 to-rose-400 transition-[width] duration-75"
+                    style={{ width: `${Math.round(tearProgress * 100)}%` }}
+                  />
                 </div>
               </div>
 
@@ -353,35 +541,85 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
                 type="button"
                 disabled={isLoading || cards.length === 0}
                 onClick={completeRip}
-                className="w-full rounded-xl bg-gradient-to-r from-cyan-500 via-sky-400 to-amber-400 px-5 py-3 text-sm font-black uppercase tracking-wide text-slate-950 shadow-lg hover:brightness-110 active:scale-95 disabled:opacity-50 transition"
+                className="w-full max-w-xs rounded-xl bg-gradient-to-r from-cyan-500 via-sky-400 to-amber-400 px-5 py-3 text-sm font-black uppercase tracking-wide text-slate-950 shadow-lg hover:brightness-110 active:scale-95 disabled:opacity-50 transition"
               >
                 {isLoading ? 'Đang Mở Gói...' : 'Xé Gói Ngay'}
               </button>
             </div>
           )}
 
-          {/* PHASE 2: RARITY LIGHT BURST */}
-          {phase === 'burst' && (
-            <div className="relative flex h-72 w-full items-center justify-center">
+          {/* PHASE 2 & 3: LIGHT PILLAR BUILDUP + FAKE-OUT CRACK UPGRADE + BURST */}
+          {(phase === 'buildup' || phase === 'fakeout' || phase === 'burst') && (
+            <div className="relative flex h-80 w-full flex-col items-center justify-center">
+              {/* Vertical Light Pillar Morphing by Rarity */}
               <div
-                className="h-72 w-72 rounded-full animate-ping"
-                style={{ background: rarityTheme.burstBg }}
+                className={`absolute inset-y-0 w-24 sm:w-32 rounded-full blur-md transition-all duration-300 ${
+                  phase === 'burst' ? 'scale-x-[3.4] opacity-95' : 'scale-x-100 opacity-90'
+                }`}
+                style={{ background: activePillarTheme.pillarBg }}
               />
               <div
-                className="absolute rounded-full border-4 px-5 py-2 text-base font-black uppercase tracking-widest text-white shadow-2xl"
+                className="absolute h-72 w-72 rounded-full animate-pulse transition-all duration-300"
+                style={{ background: activePillarTheme.burstBg }}
+              />
+
+              {/* Fake-out Upgrade Jagged Crack Lines! */}
+              {cracking && (
+                <svg
+                  viewBox="0 0 220 260"
+                  className="pointer-events-none absolute h-72 w-60 z-20 animate-bounce"
+                >
+                  <path
+                    d="M110 10 L92 68 L130 112 L84 166 L124 210 L106 250"
+                    fill="none"
+                    stroke="#FEF08A"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M130 112 L176 92 M84 166 L40 152 M92 68 L52 44"
+                    fill="none"
+                    stroke="#F43F5E"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              )}
+
+              <div
+                className="relative z-30 rounded-full border-4 bg-slate-950/85 px-6 py-2.5 text-center shadow-2xl transition-all duration-200"
                 style={{
-                  borderColor: rarityTheme.ringColor,
-                  boxShadow: `0 0 36px ${rarityTheme.ringColor}`,
+                  borderColor: activePillarTheme.ringColor,
+                  boxShadow: `0 0 42px ${activePillarTheme.ringColor}`,
                 }}
               >
-                {rarityTheme.label_vi}
+                <div className="text-[10px] font-bold uppercase tracking-widest text-slate-300">
+                  {cracking
+                    ? 'ĐỘT PHÁ NÂNG HẠNG!'
+                    : phase === 'burst'
+                      ? 'PHÁT HIỆN PHỔ NĂNG LƯỢNG'
+                      : 'ĐANG GIẢI PHÓNG NGUYÊN TỐ...'}
+                </div>
+                <div className="mt-0.5 text-lg sm:text-xl font-black uppercase tracking-widest text-white">
+                  {activePillarTheme.label_vi}
+                </div>
               </div>
             </div>
           )}
 
-          {/* PHASE 3: SEQUENTIAL CARD FLIP GRID WITH VfxCard3D */}
+          {/* PHASE 4: INTERACTIVE CARD FLIP REVEAL GRID */}
           {phase === 'reveal' && (
-            <div className="w-full">
+            <div className="w-full space-y-4">
+              {duplicateCount > 0 && (
+                <div className="mx-auto flex max-w-xl items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-200">
+                  <Sparkles className="h-4 w-4 text-amber-300 shrink-0" />
+                  <span>
+                    Tự động quy đổi {duplicateCount} lá trùng thành{' '}
+                    <strong className="text-amber-300">+{totalDupShards} Mảnh Nguyên Tố</strong>!
+                  </span>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 sm:gap-3">
                 {cards.map((card, idx) => {
                   const flipped = flippedIndices.includes(idx);
@@ -458,7 +696,7 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
 
                             {card.isDuplicate && (
                               <div className="mt-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-center text-[10px] font-bold text-amber-300">
-                                Trùng +{card.dustYield ?? 15} Bụi
+                                Trùng +{card.dustYield ?? 15} Mảnh
                               </div>
                             )}
                           </div>
@@ -470,7 +708,7 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
               </div>
 
               {!allFlipped && (
-                <div className="mt-4 flex justify-center">
+                <div className="flex justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={flipAll}
@@ -479,24 +717,31 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
                     <RotateCw className="h-4 w-4" />
                     Lật Tất Cả
                   </button>
+                  <button
+                    type="button"
+                    onClick={skipToRevealAll}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 hover:bg-slate-700 transition"
+                  >
+                    <FastForward className="h-3.5 w-3.5" />
+                    Mở Nhanh
+                  </button>
                 </div>
               )}
             </div>
           )}
         </div>
 
-        {/* Bottom Pity & Action Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-950/75 px-4 py-3">
-          {/* Pity Counter Bar */}
-          <div className="flex items-center gap-2.5 min-w-[200px] flex-1">
+        {/* Bottom Transparent Pity Counter & Action Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 bg-slate-950/80 px-4 py-3">
+          <div className="flex items-center gap-2.5 min-w-[210px] flex-1">
             <ShieldCheck className="h-4 w-4 text-amber-400 shrink-0" />
             <div className="flex-1 max-w-xs">
               <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 mb-1">
                 <span>
-                  {clampedPity}/{pityThreshold} Bảo hiểm Legendary
+                  Bảo hiểm Huyền Thoại: {clampedPity}/{pityThreshold}
                 </span>
-                {duplicateDustGained > 0 && (
-                  <span className="text-amber-300">+{duplicateDustGained} Bụi</span>
+                {totalDupShards > 0 && (
+                  <span className="text-amber-300">+{totalDupShards} Mảnh</span>
                 )}
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">

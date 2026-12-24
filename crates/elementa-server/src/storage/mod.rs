@@ -4,8 +4,10 @@ pub mod resilient;
 
 use crate::error::AppResult;
 use crate::models::{
-    AdminAuditLog, EconomyStats, EconomyTransaction, GiftcodeRecord, GlobalMail, InboxItemView,
-    PersonalMail, RewardBundle, ServerRuntimeConfig, UserRecord, UserRole,
+    AdminAuditLog, EconomyStats, EconomyTransaction, GiftcodeRecord, GiftcodeRedemption,
+    GlobalMail, InboxItemView, LiveCardRecord, LiveDeckRecord, LiveHeroRecord, LiveShopItemRecord,
+    MatchHistoryRecord, MatchReplayRecord, MatchSnapshotRecord, PersonalMail, RewardBundle,
+    ServerRuntimeConfig, UserRecord, UserRole,
 };
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -34,6 +36,7 @@ pub struct EconomyMutationRequest {
     pub add_items: Vec<String>,
     pub remove_items: Vec<String>,
     pub set_pity_counter: Option<u32>,
+    pub set_pack_pity: Option<(String, u32)>,
     pub add_xp: u64,
     pub ref_id: Option<String>,
     pub note: String,
@@ -186,6 +189,9 @@ pub fn validate_and_apply_mutation(
     if let Some(pity) = req.set_pity_counter {
         user.pity_counter = pity;
     }
+    if let Some((ref pack_id, pity)) = req.set_pack_pity {
+        user.pack_pity_counters.insert(pack_id.clone(), pity);
+    }
     if req.add_xp > 0 {
         user.add_xp(req.add_xp);
     }
@@ -272,10 +278,79 @@ pub trait StorageBackend: Send + Sync {
         code: &str,
         multiplier: u32,
     ) -> AppResult<GiftcodeRedeemResult>;
+    async fn list_giftcode_redemptions(
+        &self,
+        code: &str,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<GiftcodeRedemption>, u64)>;
+
+    // ---- Player Telemetry & Rank Queries ----
+    async fn list_user_transactions(
+        &self,
+        user_id: &str,
+        limit: u64,
+    ) -> AppResult<Vec<EconomyTransaction>>;
+    async fn list_users_in_mmr_range(
+        &self,
+        min_mmr: u32,
+        max_mmr: Option<u32>,
+    ) -> AppResult<Vec<UserRecord>>;
+
+    // ---- Match Snapshots, Replays & History ----
+    async fn save_match_snapshot(&self, snapshot: MatchSnapshotRecord) -> AppResult<MatchSnapshotRecord>;
+    async fn get_match_snapshot(
+        &self,
+        user_id: &str,
+        mode: Option<&str>,
+    ) -> AppResult<Option<MatchSnapshotRecord>>;
+    async fn delete_match_snapshot(&self, user_id: &str, mode: Option<&str>) -> AppResult<u64>;
+
+    async fn save_match_replay(&self, replay: MatchReplayRecord) -> AppResult<MatchReplayRecord>;
+    async fn list_match_replays(
+        &self,
+        user_id: Option<&str>,
+        mode: Option<&str>,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<MatchReplayRecord>, u64)>;
+    async fn get_match_replay(&self, replay_id: &str) -> AppResult<Option<MatchReplayRecord>>;
+    async fn delete_match_replay(&self, replay_id: &str, user_id: &str) -> AppResult<bool>;
+
+    async fn record_match_history(&self, record: MatchHistoryRecord) -> AppResult<()>;
+    async fn list_match_history(
+        &self,
+        user_id: &str,
+        limit: u64,
+    ) -> AppResult<Vec<MatchHistoryRecord>>;
+
+    // ---- Live-Ops Content CRUD (cards, decks, moba_heroes, shop_items) ----
+    async fn list_live_cards(&self) -> AppResult<Vec<LiveCardRecord>>;
+    async fn upsert_live_card(&self, card: LiveCardRecord) -> AppResult<LiveCardRecord>;
+    async fn delete_live_card(&self, card_id: &str) -> AppResult<bool>;
+
+    async fn list_live_decks(&self) -> AppResult<Vec<LiveDeckRecord>>;
+    async fn upsert_live_deck(&self, deck: LiveDeckRecord) -> AppResult<LiveDeckRecord>;
+    async fn delete_live_deck(&self, deck_id: &str) -> AppResult<bool>;
+
+    async fn list_live_heroes(&self) -> AppResult<Vec<LiveHeroRecord>>;
+    async fn upsert_live_hero(&self, hero: LiveHeroRecord) -> AppResult<LiveHeroRecord>;
+    async fn delete_live_hero(&self, hero_id: &str) -> AppResult<bool>;
+
+    async fn list_live_shop_items(&self) -> AppResult<Vec<LiveShopItemRecord>>;
+    async fn upsert_live_shop_item(&self, item: LiveShopItemRecord) -> AppResult<LiveShopItemRecord>;
+    async fn delete_live_shop_item(&self, item_id: &str) -> AppResult<bool>;
 
     // ---- Admin Governance Audit Logs & Runtime Config ----
     async fn append_audit_log(&self, log: AdminAuditLog) -> AppResult<()>;
     async fn list_audit_logs(&self, page: u64, limit: u64) -> AppResult<(Vec<AdminAuditLog>, u64)>;
+    async fn list_audit_logs_filtered(
+        &self,
+        action_filter: Option<&str>,
+        actor_filter: Option<&str>,
+        page: u64,
+        limit: u64,
+    ) -> AppResult<(Vec<AdminAuditLog>, u64)>;
     async fn get_runtime_config(&self) -> AppResult<ServerRuntimeConfig>;
     async fn save_runtime_config(&self, cfg: &ServerRuntimeConfig) -> AppResult<()>;
     async fn economy_stats(&self) -> AppResult<EconomyStats>;

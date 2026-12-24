@@ -574,10 +574,10 @@ export const AuthV4Modal: React.FC<AuthV4ModalProps> = ({
                 <div className="rounded-xl border border-slate-800 bg-slate-900/75 p-3 min-w-0">
                   <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-400">
                     <Flame className="h-3.5 w-3.5 text-orange-400 shrink-0" />
-                    <span>Tháp Lab</span>
+                    <span>Bộ Bài &amp; Bảo Hiểm</span>
                   </div>
                   <div className="mt-1 font-mono text-sm font-extrabold tabular-nums text-white">
-                    Tầng {user.tower_best_floor}/15
+                    {user.decks.length} Bộ Bài Đã Lưu
                   </div>
                   <div className="text-[11px] font-mono tabular-nums text-slate-400">
                     Pity {user.pity_counter}/10

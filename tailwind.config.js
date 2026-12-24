@@ -10,37 +10,42 @@ export default {
   theme: {
     extend: {
       colors: {
-        obsidian: '#10131B',
+        obsidian: '#0B0F19',
+        surface: {
+          DEFAULT: '#111827',
+          elevated: '#162033',
+          deep: '#070A12',
+        },
         navy: {
-          DEFAULT: '#172231',
-          light: '#233348',
-          dark: '#0D141E',
+          DEFAULT: '#141D2E',
+          light: '#22324A',
+          dark: '#0C1220',
         },
         ivory: {
-          DEFAULT: '#E8E0D1',
-          muted: '#B0A898',
-          bright: '#FDFBF7',
+          DEFAULT: '#EDF2F7',
+          muted: '#94A3B8',
+          bright: '#F8FAFC',
         },
         copper: {
-          DEFAULT: '#C67A45',
-          dark: '#935328',
-          light: '#DE996A',
+          DEFAULT: '#D9864E',
+          dark: '#A35A2A',
+          light: '#F0A875',
         },
         cyan: {
-          ion: '#57C8C8',
-          dim: '#328888',
+          ion: '#38D9D9',
+          dim: '#229696',
         },
         lime: {
-          mineral: '#B4CD70',
-          dark: '#7D953E',
+          mineral: '#A3E635',
+          dark: '#65A30D',
         },
         coral: {
-          reaction: '#F06A55',
-          dark: '#B83E2C',
+          reaction: '#F45E52',
+          dark: '#C43B30',
         },
       },
       fontFamily: {
-        serif: ['"Be Vietnam Pro"', '"Cinzel"', '"Merriweather"', 'system-ui', 'serif'],
+        serif: ['"Be Vietnam Pro"', '"Plus Jakarta Sans"', '"Cinzel"', 'system-ui', 'sans-serif'],
         mono: ['"JetBrains Mono"', '"Fira Code"', 'monospace'],
         sans: ['"Be Vietnam Pro"', '"Plus Jakarta Sans"', '"Inter"', 'system-ui', 'sans-serif'],
       },
@@ -52,14 +57,24 @@ export default {
       animation: {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         'glow-pulse': 'glow 2s ease-in-out infinite alternate',
+        'slide-up': 'slideUp 0.22s cubic-bezier(0.23, 1, 0.32, 1) forwards',
+        'slide-down': 'slideDown 0.2s cubic-bezier(0.23, 1, 0.32, 1) forwards',
       },
       keyframes: {
         glow: {
-          '0%': { boxShadow: '0 0 5px rgba(87, 200, 200, 0.3)' },
-          '100%': { boxShadow: '0 0 20px rgba(87, 200, 200, 0.8)' },
-        }
-      }
+          '0%': { boxShadow: '0 0 6px rgba(56, 217, 217, 0.28)' },
+          '100%': { boxShadow: '0 0 22px rgba(56, 217, 217, 0.65)' },
+        },
+        slideUp: {
+          '0%': { opacity: '0', transform: 'translateY(10px) scale(0.98)' },
+          '100%': { opacity: '1', transform: 'translateY(0) scale(1)' },
+        },
+        slideDown: {
+          '0%': { opacity: '0', transform: 'translateY(-8px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+      },
     },
   },
   plugins: [],
-}
+};

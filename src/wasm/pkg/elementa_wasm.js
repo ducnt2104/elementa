@@ -485,44 +485,26 @@ export function wasm_moba_buy_item(state_json, hero_id, item_id) {
 }
 
 /**
- * Cast a mounted Card-Forged Q/W/E/R skill toward `(tx, ty)` inside MOBA 2.5D.
- * @param {string} state_json
- * @param {string} hero_id
- * @param {string} slot
- * @param {number} tx
- * @param {number} ty
+ * Calculate MOBA inter-hero/skill elemental reaction damage, CC, equation, and VFX tag.
+ * @param {string} input_json
  * @returns {string}
  */
-export function wasm_moba_cast_forged_skill(state_json, hero_id, slot, tx, ty) {
-    let deferred6_0;
-    let deferred6_1;
+export function wasm_moba_calculate_reaction(input_json) {
+    let deferred2_0;
+    let deferred2_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        const val4 = +tx;
-        const val5 = +ty;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(state_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(hero_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(slot, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_export(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_export(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_export(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.wasm_moba_cast_forged_skill(retptr, ptr0, len0, ptr1, len1, ptr2, len2, val4, val5);
+        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wasm_moba_calculate_reaction(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        deferred6_0 = r0;
-        deferred6_1 = r1;
+        deferred2_0 = r0;
+        deferred2_1 = r1;
         return getStringFromWasm0(r0, r1);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_export(deferred2_0, deferred2_1, 1);
     }
 }
 
@@ -570,42 +552,50 @@ export function wasm_moba_cast_summoner(state_json, hero_id, spell, tx, ty) {
 }
 
 /**
- * Mount a Card-Forged `CompiledSkillLoadout` onto `hero_id` inside a serialized `MobaMatchState`.
- * Accepts either `{ "loadout": <CompiledSkillLoadout>, "owned_cards": [...] }` or a bare
- * `<CompiledSkillLoadout>` (for offline sandbox testing where loadout cards are assumed owned).
- * @param {string} state_json
- * @param {string} hero_id
- * @param {string} loadout_json
+ * Batch MOBA circle & swept-segment collision detector running off-thread in WASM.
+ * @param {string} input_json
  * @returns {string}
  */
-export function wasm_moba_equip_loadout(state_json, hero_id, loadout_json) {
-    let deferred4_0;
-    let deferred4_1;
+export function wasm_moba_check_collisions(input_json) {
+    let deferred2_0;
+    let deferred2_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(state_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(hero_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(loadout_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_export(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_export(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_export(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.wasm_moba_equip_loadout(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wasm_moba_check_collisions(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        deferred4_0 = r0;
-        deferred4_1 = r1;
+        deferred2_0 = r0;
+        deferred2_1 = r1;
         return getStringFromWasm0(r0, r1);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export(deferred4_0, deferred4_1, 1);
+        wasm.__wbindgen_export(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * Evaluate MOBA skill range, Circle/Line/Cone telegraph inclusion, and predicted damage.
+ * @param {string} input_json
+ * @returns {string}
+ */
+export function wasm_moba_evaluate_skill_range(input_json) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passStringToWasm0(input_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wasm_moba_evaluate_skill_range(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred2_0 = r0;
+        deferred2_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export(deferred2_0, deferred2_1, 1);
     }
 }
 
@@ -787,103 +777,6 @@ export function wasm_resolve_reaction(actor_symbol, target_status) {
 }
 
 /**
- * List all chemically compatible, player-owned cards forgeable into MOBA skills for `hero_element`.
- * @param {string} hero_element
- * @param {string} owned_cards_json
- * @returns {string}
- */
-export function wasm_synergy_compatible_cards(hero_element, owned_cards_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        let ptr0, len0, ptr1, len1;
-        try {
-            ptr0 = passStringToWasm0(hero_element, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(owned_cards_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len1 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr1) { wasm.__wbindgen_export(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_export(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.wasm_synergy_compatible_cards(retptr, ptr0, len0, ptr1, len1);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        deferred3_0 = r0;
-        deferred3_1 = r1;
-        return getStringFromWasm0(r0, r1);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * Compile a player-owned TCG card into a Balance-Guarded MOBA skill for `slot` (`Q`/`W`/`E`/`R`).
- * @param {string} hero_element
- * @param {string} slot
- * @param {string} card_id
- * @param {string} owned_cards_json
- * @returns {string}
- */
-export function wasm_synergy_compile_skill(hero_element, slot, card_id, owned_cards_json) {
-    let deferred5_0;
-    let deferred5_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
-        try {
-            ptr0 = passStringToWasm0(hero_element, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(slot, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(card_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len2 = WASM_VECTOR_LEN;
-            ptr3 = passStringToWasm0(owned_cards_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len3 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr3) { wasm.__wbindgen_export(ptr3, len3 * 1, 1); }
-            if (ptr2) { wasm.__wbindgen_export(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_export(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_export(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.wasm_synergy_compile_skill(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        deferred5_0 = r0;
-        deferred5_1 = r1;
-        return getStringFromWasm0(r0, r1);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export(deferred5_0, deferred5_1, 1);
-    }
-}
-
-/**
- * Return all 12 strictly unique default MOBA Champion Kits (1 Passive + Q/W/E/R each).
- * @returns {string}
- */
-export function wasm_synergy_hero_kits() {
-    let deferred1_0;
-    let deferred1_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.wasm_synergy_hero_kits(retptr);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        deferred1_0 = r0;
-        deferred1_1 = r1;
-        return getStringFromWasm0(r0, r1);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
-    }
-}
-
-/**
  * Return the Shared Element Mastery Lv.1–10 cross-mode unlock table.
  * @returns {string}
  */
@@ -905,23 +798,37 @@ export function wasm_synergy_mastery_table() {
 }
 
 /**
- * Return all 117 unique Card-to-MOBA Skill Blueprints across Spells, Traps, Fields, and Fusions.
+ * Compute full bidirectional Cross-Mode Synergy unlocks (MOBA Heroes, Passives, Skins + Mastery rewards)
+ * from owned card count map (`{"elem_011_na": 3}`) and mastery XP map (`{"Na": 1600}`).
+ * @param {string} owned_counts_json
+ * @param {string} mastery_xp_json
  * @returns {string}
  */
-export function wasm_synergy_skill_blueprints() {
-    let deferred1_0;
-    let deferred1_1;
+export function wasm_synergy_status(owned_counts_json, mastery_xp_json) {
+    let deferred3_0;
+    let deferred3_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        wasm.wasm_synergy_skill_blueprints(retptr);
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(owned_counts_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(mastery_xp_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.wasm_synergy_status(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        deferred1_0 = r0;
-        deferred1_1 = r1;
+        deferred3_0 = r0;
+        deferred3_1 = r1;
         return getStringFromWasm0(r0, r1);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
+        wasm.__wbindgen_export(deferred3_0, deferred3_1, 1);
     }
 }
 
@@ -950,46 +857,7 @@ export function wasm_synergy_unlocked_heroes(owned_cards_json) {
 }
 
 /**
- * Strictly validate a custom Hero `CompiledSkillLoadout` JSON against ownership,
- * chemical compatibility, duplicate-card rules, and Balance Guard slot Power Budgets.
- * @param {string} hero_id
- * @param {string} loadout_json
- * @param {string} owned_cards_json
- * @returns {string}
- */
-export function wasm_synergy_validate_loadout(hero_id, loadout_json, owned_cards_json) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        let ptr0, len0, ptr1, len1, ptr2, len2;
-        try {
-            ptr0 = passStringToWasm0(hero_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len0 = WASM_VECTOR_LEN;
-            ptr1 = passStringToWasm0(loadout_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len1 = WASM_VECTOR_LEN;
-            ptr2 = passStringToWasm0(owned_cards_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-            len2 = WASM_VECTOR_LEN;
-        } catch (e) {
-            if (ptr2) { wasm.__wbindgen_export(ptr2, len2 * 1, 1); }
-            if (ptr1) { wasm.__wbindgen_export(ptr1, len1 * 1, 1); }
-            if (ptr0) { wasm.__wbindgen_export(ptr0, len0 * 1, 1); }
-            throw e;
-        }
-        wasm.wasm_synergy_validate_loadout(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        deferred4_0 = r0;
-        deferred4_1 = r1;
-        return getStringFromWasm0(r0, r1);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export(deferred4_0, deferred4_1, 1);
-    }
-}
-
-/**
- * Choose the next deterministic TCG AI move (`Novice` / `Chemist` / `Professor`).
+ * Choose the next deterministic TCG AI move (`Easy`/`Novice`, `Medium`/`Chemist`, `Hard`/`Professor`, `Master`).
  * @param {string} state_json
  * @param {string} difficulty
  * @returns {string}
@@ -1083,6 +951,31 @@ export function wasm_tcg_new_match(config_json) {
 }
 
 /**
+ * Validate Spell Speed progression (`SS1 -> SS2 -> SS3`) and resolve a TCG chain in strict LIFO order,
+ * automatically checking chemical reactions between adjacent active links.
+ * @param {string} chain_json
+ * @returns {string}
+ */
+export function wasm_tcg_resolve_chain(chain_json) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        const ptr0 = passStringToWasm0(chain_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.wasm_tcg_resolve_chain(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred2_0 = r0;
+        deferred2_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * Generate a deterministic Roguelike Lab Tower floor (`1..=15`) with boss metadata,
  * initialized TCG match state, and deterministic post-victory 1-of-3 relic/card draft preview.
  * @param {number} floor
@@ -1107,27 +1000,37 @@ export function wasm_tcg_tower_floor(floor, seed) {
 }
 
 /**
- * Validate a custom/AI-generated Hero Forge blueprint JSON against strict stat bounds,
- * real periodic element check, power budget cap, and XSS/script safety rules.
- * @param {string} blueprint_json
+ * Validate whether a JSON array of reactant symbols/formulas triggers a real stoichiometrically
+ * balanced reaction from `elementa-core`'s chemistry engine.
+ * @param {string} reactants_json
+ * @param {string} field_condition
  * @returns {string}
  */
-export function wasm_validate_hero_forge(blueprint_json) {
-    let deferred2_0;
-    let deferred2_1;
+export function wasm_validate_chemical_reaction(reactants_json, field_condition) {
+    let deferred3_0;
+    let deferred3_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
-        const ptr0 = passStringToWasm0(blueprint_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.wasm_validate_hero_forge(retptr, ptr0, len0);
+        let ptr0, len0, ptr1, len1;
+        try {
+            ptr0 = passStringToWasm0(reactants_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passStringToWasm0(field_condition, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+            len1 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr1) { wasm.__wbindgen_export(ptr1, len1 * 1, 1); }
+            if (ptr0) { wasm.__wbindgen_export(ptr0, len0 * 1, 1); }
+            throw e;
+        }
+        wasm.wasm_validate_chemical_reaction(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        deferred2_0 = r0;
-        deferred2_1 = r1;
+        deferred3_0 = r0;
+        deferred3_1 = r1;
         return getStringFromWasm0(r0, r1);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export(deferred2_0, deferred2_1, 1);
+        wasm.__wbindgen_export(deferred3_0, deferred3_1, 1);
     }
 }
 

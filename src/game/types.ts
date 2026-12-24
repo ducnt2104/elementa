@@ -331,6 +331,24 @@ export interface HeroRuntimeEntity {
   elementalPrimer?: ElementalPrimer;
 }
 
+export interface ActiveSkillTelegraph {
+  id: string;
+  casterId: string;
+  casterName: string;
+  team: TeamSide;
+  slot: 'Q' | 'W' | 'E' | 'R';
+  skillNameVi: string;
+  shape: 'CIRCLE' | 'LINE' | 'CONE';
+  originPos: Vector2D;
+  targetPos: Vector2D;
+  range: number;
+  radius: number;
+  width: number;
+  color: string;
+  totalCastSeconds: number;
+  elapsedSeconds: number;
+}
+
 export interface KillAnnouncement {
   id: string;
   type: 'FIRST_BLOOD' | 'DOUBLE_KILL' | 'TRIPLE_KILL' | 'QUADRA_KILL' | 'PENTA_KILL' | 'ACE' | 'KILLING_SPREE' | 'RAMPAGE' | 'UNSTOPPABLE' | 'SHUTDOWN' | 'HERO_KILL' | 'TURRET_DESTROYED' | 'MONSTER_SLAIN' | 'TEAM_SYNERGY';

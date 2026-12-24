@@ -2,7 +2,9 @@
 // Comprehensive 9-Slot Deck Management & Strict TCG Validation Engine for ELEMENTA
 
 import { PLAYABLE_CARDS, getPlayableCardById } from '../data/playableCardsData';
+import { ARCHETYPE_DECKS, ArchetypeDeckDef } from '../data/archetypeDecksData';
 import { PlayableCardDef } from './cardGameTypes';
+export { ARCHETYPE_DECKS, type ArchetypeDeckDef };
 
 export interface DeckSlot {
   slotIndex: number; // 0 to 8 (9 slots total)
@@ -86,15 +88,27 @@ export interface DeckSynergyAnalysis {
 }
 
 const STORAGE_KEY = 'elementa_deck_slots_v2';
-export const TOTAL_DECK_SLOTS = 9;
-export const MIN_MAIN_DECK_CARDS = 30;
+export const TOTAL_DECK_SLOTS = 10;
+export const MIN_MAIN_DECK_CARDS = 40;
 export const MAX_MAIN_DECK_CARDS = 60;
 export const MAX_EXTRA_DECK_CARDS = 15;
 export const MAX_SIDE_DECK_CARDS = 15; // Master Rule Official Rulebook v10 tr. 6
 export const MAX_COPIES_PER_CARD = 3;
 
-// Default Pre-built Starter Archetypes & GDPT 2018 Competition Decks
+// Default Pre-built 10 Balanced Archetype Decks (40-card Yu-Gi-Oh! standard)
 export const PREBUILT_DECKS: Omit<DeckSlot, 'slotIndex'>[] = [
+  ...ARCHETYPE_DECKS.map((d, idx) => ({
+    id: d.id,
+    name: d.name,
+    archetype: d.archetypeKey,
+    coverCardId: d.coverCardId,
+    isFavorite: idx < 3,
+    isDefault: idx === 0,
+    mainDeck: [...d.mainDeck],
+    extraDeck: [...d.extraDeck],
+    sideDeck: [],
+    updatedAt: Date.now(),
+  })),
   {
     id: 'deck_slot_nitro_legion',
     name: 'Quân Đoàn Nitơ & Haber-Bosch',

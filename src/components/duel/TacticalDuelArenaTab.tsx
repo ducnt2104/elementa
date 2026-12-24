@@ -52,6 +52,16 @@ import { CharacterQuipEngine, CharacterQuip, ChemistPersona, QuipTriggerEvent, Q
 import { rankedEngine } from '../../domain/rankedSystem';
 import { CampaignStage } from '../campaign/CampaignStoryTab';
 import { FirebaseService } from '../../services/firebaseService';
+import {
+  ActiveMatchSnapshot,
+  clearActiveMatchSnapshot,
+  saveActiveMatchSnapshot,
+  useBattleGuard,
+} from '../../domain/battleGuard';
+import { MatchReplayRecorder } from '../../domain/matchReplay';
+import { loadControlConfig, matchesKeyBinding } from '../../domain/controlConfig';
+import { adaptiveAudio } from '../../vfx/soundManagerV4';
+import { triggerFx } from '../../vfx/particleShaderEngine';
 
 export interface TacticalDuelArenaTabProps {
   playerMainDeckIds: string[];
@@ -65,6 +75,28 @@ export interface TacticalDuelArenaTabProps {
   onOpenDeckBuilder?: () => void;
   onReturnToLobby?: () => void;
   onGoToSrs?: () => void;
+  onMatchStateChange?: (active: boolean) => void;
+  resumeSnapshot?: ActiveMatchSnapshot | null;
+  onOpenControls?: () => void;
+  onOpenReplay?: (replayId?: string) => void;
+  isActiveView?: boolean;
+}
+
+const PHASE_LABEL_VI: Record<DuelPhase, string> = {
+  DRAW_PHASE: 'Rút bài',
+  STANDBY_PHASE: 'Chuẩn bị',
+  MAIN_PHASE_1: 'Chính 1',
+  BATTLE_PHASE: 'Chiến đấu',
+  MAIN_PHASE_2: 'Chính 2',
+  END_PHASE: 'Kết thúc',
+};
+
+function triggerAdaptiveTcgAudio(mode: 'tcg_normal' | 'tcg_climax' | 'victory') {
+  try {
+    adaptiveAudio.setContext(mode);
+  } catch {
+    // Headless/audio-locked safe no-op
+  }
 }
 
 export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
@@ -78,7 +110,12 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
   openTutorial,
   onOpenDeckBuilder,
   onReturnToLobby,
-  onGoToSrs
+  onGoToSrs,
+  onMatchStateChange,
+  resumeSnapshot,
+  onOpenControls,
+  onOpenReplay,
+  isActiveView = true,
 }) => {
   const [aiLevel, setAiLevel] = useState<AiLevel>(initialAiLevel || 'ADEPT');
   const [matchLpSetting, setMatchLpSetting] = useState<number>(8000);
@@ -86,6 +123,33 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
   const [isMatchSettingsModalOpen, setIsMatchSettingsModalOpen] = useState<boolean>(false);
   const [selectedEnvPreset, setSelectedEnvPreset] = useState<string>('DEFAULT');
   const [showEndgameLogs, setShowEndgameLogs] = useState<boolean>(false);
+
+  // AI Pacing Queue, Speed Selector, Floating Battle Log, 2-Step Surrender & Hover Inspector
+  const [aiSpeed, setAiSpeed] = useState<1 | 1.5 | 2>(1);
+  const [aiThinkingText, setAiThinkingText] = useState<string | null>(null);
+  const [aiSpotlight, setAiSpotlight] = useState<{
+    card?: PlayableCardDef;
+    subtitleVi: string;
+    equation?: string;
+    actionType: string;
+  } | null>(null);
+  const [showCompactBattleLog, setShowCompactBattleLog] = useState<boolean>(false);
+  const [surrenderStep, setSurrenderStep] = useState<1 | 2>(1);
+  const [hoverInspectCard, setHoverInspectCard] = useState<PlayableCardDef | null>(null);
+  const [lastSavedReplayId, setLastSavedReplayId] = useState<string | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const matchIdRef = useRef<string>(
+    resumeSnapshot?.mode === 'TCG' ? resumeSnapshot.matchId : `tcg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+  );
+  const replayRecorderRef = useRef<MatchReplayRecorder>(
+    new MatchReplayRecorder({
+      mode: 'TCG',
+      playerName: 'Nhà Giả Kim',
+      opponentName: campaignStage?.bossName || 'AI Nguyên Tố',
+      modeDetail: `TCG 8000 LP • ${initialAiLevel || 'ADEPT'}`,
+    }),
+  );
+  const lastLoggedCountRef = useRef<number>(0);
 
   // In-Duel Deck Tutor & Chemical Search States (Rulebook v10 tr. 33)
   const [isDeckTutorModalOpen, setIsDeckTutorModalOpen] = useState<boolean>(false);
@@ -97,7 +161,14 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
   const [showReactionModal, setShowReactionModal] = useState<boolean>(false);
   const [showHandDiscardModal, setShowHandDiscardModal] = useState<boolean>(false);
   const [selectedDiscardUids, setSelectedDiscardUids] = useState<string[]>([]);
-  const [engine, setEngine] = useState<DuelEngine>(() => new DuelEngine(playerMainDeckIds, playerExtraDeckIds, initialAiLevel || 'ADEPT', undefined, undefined, 8000));
+  const [engine, setEngine] = useState<DuelEngine>(() => {
+    const instance = new DuelEngine(playerMainDeckIds, playerExtraDeckIds, initialAiLevel || 'ADEPT', undefined, undefined, 8000);
+    instance.manualAiExecution = true;
+    if (resumeSnapshot && resumeSnapshot.mode === 'TCG' && resumeSnapshot.serializedState) {
+      instance.restoreFromSnapshot(resumeSnapshot.serializedState);
+    }
+    return instance;
+  });
   
   // Selection & Inspector states
   const [selectedHandUid, setSelectedHandUid] = useState<string | null>(null);
@@ -212,10 +283,76 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
       setShowChainOverlay(true);
     }
 
+    // Record newly emitted logs into Match Replay Recorder
+    if (engine.logs.length > lastLoggedCountRef.current) {
+      const freshLogs = engine.logs.slice(lastLoggedCountRef.current);
+      lastLoggedCountRef.current = engine.logs.length;
+      for (const lg of freshLogs) {
+        replayRecorderRef.current.pushEvent({
+          timeOrTurn: `Lượt ${lg.turn} • ${PHASE_LABEL_VI[lg.phase] || lg.phase}`,
+          actor:
+            lg.type === 'CHEMICAL_REACTION'
+              ? 'REACTION'
+              : lg.actor === engine.player.name
+                ? 'PLAYER'
+                : lg.actor === engine.opponent.name
+                  ? 'OPPONENT'
+                  : 'SYSTEM',
+          actionType: lg.type,
+          titleVi: lg.message,
+          detailVi: lg.scientificNote,
+          equation: lg.scientificNote?.includes('→') ? lg.scientificNote : undefined,
+          playerVital: engine.player.lp,
+          opponentVital: engine.opponent.lp,
+        });
+      }
+    }
+
+  // Battle Guard Auto-Save Snapshot after every state transition while view is active & in progress
+    if (isActiveView && engine.outcome === 'IN_PROGRESS') {
+      saveActiveMatchSnapshot({
+        matchId: matchIdRef.current,
+        mode: 'TCG',
+        savedAt: Date.now(),
+        turnOrTime: `Lượt ${engine.currentTurn} • ${PHASE_LABEL_VI[engine.currentPhase] || engine.currentPhase}`,
+        playerSummary: `${engine.player.name} (${engine.player.lp} LP)`,
+        opponentSummary: `${engine.opponent.name} (${engine.opponent.lp} LP)`,
+        serializedState: engine.serializeSnapshot(),
+      });
+
+      // Adaptive audio escalation when LP < 2500 or Boss Monster (Lv >= 7 / ATK >= 2500) is on field
+      const hasBoss = [...engine.player.monsterZones, ...engine.opponent.monsterZones].some(
+        (s) => s && s.card && ((s.card.def.level || 0) >= 7 || (s.card.def.atk || 0) >= 2500),
+      );
+      if (engine.player.lp < 2500 || engine.opponent.lp < 2500 || hasBoss) {
+        triggerAdaptiveTcgAudio('tcg_climax');
+      } else {
+        triggerAdaptiveTcgAudio('tcg_normal');
+      }
+    } else {
+      clearActiveMatchSnapshot();
+    }
+
     if (engine.outcome !== 'IN_PROGRESS' && !matchRecordedRef.current) {
       matchRecordedRef.current = true;
+      const savedReplay = replayRecorderRef.current.finishAndSave({
+        outcome:
+          engine.outcome === 'PLAYER_VICTORY'
+            ? 'VICTORY'
+            : engine.outcome === 'DRAW'
+              ? 'DRAW'
+              : 'DEFEAT',
+        turnsOrMinutes: `${engine.currentTurn} lượt`,
+        reactionsCount: engine.logs.filter(
+          (l) => l.type === 'CHEMICAL_REACTION' || l.message.includes('Phản ứng') || l.message.includes('Tổng Hợp'),
+        ).length,
+        playerFinalScore: `${engine.player.lp} LP`,
+        opponentFinalScore: `${engine.opponent.lp} LP`,
+      });
+      setLastSavedReplayId(savedReplay.id);
       if (engine.outcome === 'PLAYER_VICTORY') {
         sound.playVictory();
+        triggerAdaptiveTcgAudio('victory');
         triggerQuip('VICTORY');
         if (campaignStage && onCampaignStageWon) {
           onCampaignStageWon(campaignStage.id, campaignStage.rewardCardId);
@@ -293,30 +430,144 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
     }
   }, [logs]);
 
+  // Battle Guard: lock global Nav & browser unload only while duel view is visible & active
+  useBattleGuard(Boolean(isActiveView && outcome === 'IN_PROGRESS'), onMatchStateChange);
+
+  // Adaptive BGM start when duel view is actually active
+  useEffect(() => {
+    if (!isActiveView) return;
+    triggerAdaptiveTcgAudio('tcg_normal');
+  }, [isActiveView]);
+
+  // Desktop Custom Keybindings for TCG (Next Phase & Chain/Reaction Modal)
+  useEffect(() => {
+    if (!isActiveView || outcome !== 'IN_PROGRESS') return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+        return;
+      }
+      const cfg = loadControlConfig();
+      if (matchesKeyBinding(e, cfg.desktop.tcgNextPhase) && activePlayerId === 'player' && !aiThinkingText && !aiSpotlight) {
+        e.preventDefault();
+        handleAdvancePhase();
+      } else if (matchesKeyBinding(e, cfg.desktop.tcgChainActivate) && activePlayerId === 'player' && (phase === 'MAIN_PHASE_1' || phase === 'MAIN_PHASE_2')) {
+        e.preventDefault();
+        setShowReactionModal((prev) => !prev);
+      } else if (matchesKeyBinding(e, cfg.desktop.cancel)) {
+        setShowReactionModal(false);
+        setShowCompactBattleLog(false);
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isActiveView, outcome, activePlayerId, phase, aiThinkingText, aiSpotlight]);
+
+  // =========================================================================
+  // NATURAL AI PACING ACTION QUEUE (NEVER INSTANTANEOUS!)
+  // Thinking Indicator (0.7s–1.2s) -> Execute 1 Atomic Action ->
+  // Enlarged Card Spotlight Center-Screen (1.1s) -> Next Action
+  // =========================================================================
+  useEffect(() => {
+    if (outcome !== 'IN_PROGRESS' || activePlayerId !== 'opponent') {
+      setAiThinkingText(null);
+      setAiSpotlight(null);
+      return;
+    }
+
+    let cancelled = false;
+    const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+    const runTimedAiQueue = async () => {
+      let safetySteps = 0;
+      while (!cancelled && engine.outcome === 'IN_PROGRESS' && engine.activePlayerId === 'opponent' && safetySteps < 14) {
+        safetySteps++;
+
+        // 1. Natural Thinking Indicator (0.7s – 1.2s at 1x)
+        const thinkMs = Math.round((800 + Math.random() * 350) / aiSpeed);
+        setAiSpotlight(null);
+        setAiThinkingText(`${engine.opponent.name} đang phân tích và chọn bài...`);
+        await sleep(thinkMs);
+        if (cancelled) break;
+
+        // 2. Execute strictly ONE atomic AI move
+        const step = engine.executeNextAiStep();
+        setAiThinkingText(null);
+        updateFromEngine();
+
+        if (step.actionType === 'NONE') break;
+
+        // Play contextual SFX, trigger GPU particle FX & spotlight
+        if (step.actionType === 'REACTION') {
+          sound.playExplosion();
+          triggerFx('fx_alkali_water_explosion', {
+            x: 0.5,
+            y: 0.45,
+            equationOverride: step.equation,
+            silent: true,
+          });
+        } else if (step.actionType === 'EXTRA_SUMMON' || step.isBossSummon) {
+          sound.playExplosion();
+          triggerFx('fx_summon_boss_3d', {
+            x: 0.5,
+            y: 0.42,
+            equationOverride: step.equation,
+            silent: true,
+          });
+        } else if (step.actionType === 'ATTACK') {
+          sound.playChemicalDetonation(false);
+          triggerFx('fx_alkali_water_explosion', { x: 0.5, y: 0.55, intensity: 0.7, silent: true });
+        } else {
+          sound.playCardSelect();
+        }
+
+        // 3. Enlarged Card / Action Spotlight Center-Screen (1.1s at 1x)
+        setAiSpotlight({
+          card: step.card,
+          subtitleVi: step.subtitleVi,
+          equation: step.equation,
+          actionType: step.actionType,
+        });
+        setActionFeedback(step.subtitleVi);
+
+        const spotlightMs = Math.round((step.card || step.equation ? 1150 : 750) / aiSpeed);
+        await sleep(spotlightMs);
+        if (cancelled) break;
+
+        setAiSpotlight(null);
+        if (step.done) break;
+      }
+
+      if (!cancelled) {
+        setAiThinkingText(null);
+        setAiSpotlight(null);
+        updateFromEngine();
+      }
+    };
+
+    void runTimedAiQueue();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activePlayerId, outcome, engine, aiSpeed]);
+
   // Turn Countdown Timer (30s, 60s, 90s, or 0 = Unlimited)
   useEffect(() => {
     setTurnSecondsRemaining(turnTimerSetting === 0 ? 999 : turnTimerSetting);
   }, [turn, activePlayerId, turnTimerSetting]);
 
   useEffect(() => {
-    if (outcome !== 'IN_PROGRESS' || isTimerPaused || turnTimerSetting === 0) return;
+    if (!isActiveView || outcome !== 'IN_PROGRESS' || isTimerPaused || turnTimerSetting === 0 || activePlayerId !== 'player') return;
 
     const timer = setInterval(() => {
       setTurnSecondsRemaining((prev) => {
         if (prev <= 1) {
-          if (activePlayerId === 'player') {
-            sound.playErrorFizzle();
-            setActionFeedback(`Hết ${turnTimerSetting} giây lượt đấu! Tự động chuyển Phase.`);
-            setTimeout(() => {
-              engine.advancePhase();
-              updateFromEngine();
-            }, 0);
-          } else {
-            setTimeout(() => {
-              engine.runAiTurn();
-              updateFromEngine();
-            }, 0);
-          }
+          sound.playErrorFizzle();
+          setActionFeedback(`Hết ${turnTimerSetting} giây lượt đấu! Tự động chuyển Pha.`);
+          setTimeout(() => {
+            engine.advancePhase();
+            updateFromEngine();
+          }, 0);
           return turnTimerSetting;
         }
         return prev - 1;
@@ -324,7 +575,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [outcome, isTimerPaused, activePlayerId, turn, turnTimerSetting]);
+  }, [isActiveView, outcome, isTimerPaused, activePlayerId, turn, turnTimerSetting]);
 
   // Initialize campaign boss stage environment and opponent
   useEffect(() => {
@@ -333,6 +584,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
       const stageAiLevel: AiLevel = campaignStage.chapterNumber <= 1 ? 'ADEPT' : (campaignStage.chapterNumber <= 3 ? 'EXPERT' : 'MENDELEEV');
       setAiLevel(stageAiLevel);
       const newEngine = new DuelEngine(playerMainDeckIds, playerExtraDeckIds, stageAiLevel, undefined, undefined, matchLpSetting);
+      newEngine.manualAiExecution = true;
       
       // Override boss details & environment hazard
       newEngine.opponent.name = campaignStage.bossName;
@@ -365,6 +617,16 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
     const lvl = newAi || aiLevel;
     const lp = newLp || matchLpSetting;
     const newEngine = new DuelEngine(playerMainDeckIds, playerExtraDeckIds, lvl, undefined, undefined, lp);
+    newEngine.manualAiExecution = true;
+    matchIdRef.current = `tcg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    lastLoggedCountRef.current = 0;
+    replayRecorderRef.current = new MatchReplayRecorder({
+      mode: 'TCG',
+      playerName: newEngine.player.name,
+      opponentName: campaignStage?.bossName || newEngine.opponent.name,
+      modeDetail: `TCG ${lp} LP • ${lvl}`,
+    });
+    setLastSavedReplayId(null);
     
     // Apply environmental preset if selected
     const envChoice = newEnv || selectedEnvPreset;
@@ -422,8 +684,10 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
   // Surrender Match Handler (Rulebook v10 tr. 33)
   const handleConfirmSurrender = () => {
     sound.playCrystalShatter();
+    clearActiveMatchSnapshot();
     const res = engine.surrenderDuel('player');
     setShowSurrenderModal(false);
+    setSurrenderStep(1);
     setActionFeedback(res.message);
     triggerQuip('DEFEAT');
     updateFromEngine();
@@ -448,6 +712,12 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
     const result = engine.evaluateBattlefieldReaction('player', selectedUids);
     if (result.success) {
       sound.playExplosion();
+      triggerFx('fx_alkali_water_explosion', {
+        x: 0.5,
+        y: 0.45,
+        equationOverride: result.message,
+        silent: true,
+      });
       setActionFeedback(result.message);
       triggerQuip('REACTION');
     } else {
@@ -1228,17 +1498,17 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
           </div>
         </div>
 
-        {/* Center: Phase Flow Indicator with Screen Reader ARIA Live Region */}
+        {/* Center: 6 Explicit Vietnamese Phase Flow Indicator */}
         <div
           role="region"
           aria-label="Tiến trình giai đoạn lượt đấu"
           aria-live="polite"
           aria-atomic="true"
-          className="flex items-center gap-1 bg-black/60 px-3 py-1.5 rounded-lg border border-white/10 text-xs font-mono font-bold"
+          className="flex flex-wrap items-center gap-1 bg-black/60 px-2.5 py-1.5 rounded-lg border border-white/10 text-[11px] font-mono font-bold"
         >
           {(['DRAW_PHASE', 'STANDBY_PHASE', 'MAIN_PHASE_1', 'BATTLE_PHASE', 'MAIN_PHASE_2', 'END_PHASE'] as DuelPhase[]).map((p) => {
             const isCurrent = phase === p;
-            const label = p.replace('_PHASE', '').replace('_', ' ');
+            const label = PHASE_LABEL_VI[p];
             return (
               <div
                 key={p}
@@ -1253,6 +1523,64 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
               </div>
             );
           })}
+        </div>
+
+        {/* AI Speed Selector (1x Chuẩn / 1.5x Nhanh / 2x Siêu tốc) & Compact Battle Log Toggle */}
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center rounded-lg bg-slate-900 border border-slate-700/80 p-0.5 text-[10px] font-mono font-bold">
+            {([
+              { val: 1 as const, label: '1x Chuẩn' },
+              { val: 1.5 as const, label: '1.5x Nhanh' },
+              { val: 2 as const, label: '2x Siêu tốc' },
+            ]).map((sp) => (
+              <button
+                key={sp.val}
+                type="button"
+                onClick={() => {
+                  sound.playUiClick();
+                  setAiSpeed(sp.val);
+                }}
+                className={`px-2 py-1 rounded-md transition-all ${
+                  aiSpeed === sp.val
+                    ? 'bg-amber-500 text-slate-950 font-black shadow'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {sp.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              sound.playUiClick();
+              setShowCompactBattleLog((prev) => !prev);
+            }}
+            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-mono font-bold flex items-center gap-1 transition-all ${
+              showCompactBattleLog
+                ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                : 'bg-slate-800 border-white/10 text-slate-300 hover:text-white'
+            }`}
+            title="Mở/Đóng Nhật ký lượt đánh góc màn hình"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Nhật Ký ({logs.length})</span>
+          </button>
+
+          {onOpenControls && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.playUiClick();
+                onOpenControls();
+              }}
+              className="px-2 py-1.5 rounded-lg border border-white/10 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white text-[11px] font-mono font-bold"
+              title="Tùy chỉnh phím tắt & Mobile HUD"
+            >
+              Phím
+            </button>
+          )}
         </div>
 
         {/* Fast Effect Timing Box Badge (Rulebook v10 tr. 44-47) */}
@@ -1449,16 +1777,17 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
               </button>
             )}
 
-            {/* Surrender / Concede Duel Button */}
+            {/* Surrender / Concede Duel Button (Opens 2-Step Confirmation Dialog) */}
             {outcome === 'IN_PROGRESS' && (
               <button
                 type="button"
                 onClick={() => {
                   sound.playUiClick();
+                  setSurrenderStep(1);
                   setShowSurrenderModal(true);
                 }}
                 className="px-2.5 py-1.5 rounded-lg border border-red-500/30 bg-red-950/40 hover:bg-red-900/60 text-red-300 hover:text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all shadow"
-                title="Đầu hàng trận đấu hiện tại"
+                title="Mở xác nhận đầu hàng (2 bước)"
               >
                 <Flag className="w-3.5 h-3.5 text-red-400" />
                 <span>Đầu Hàng</span>
@@ -2542,25 +2871,39 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
               )}
             </div>
 
-            {/* Hand cards row with HTML5 Drag & Drop */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 pt-1 scrollbar-thin scrollbar-thumb-cyan-ion/40">
-              {playerState.hand.map((card) => {
+            {/* Compact Fan Hand row with Hover / Long-Press Card Inspector & HTML5 Drag & Drop */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 pt-2 px-1 scrollbar-thin scrollbar-thumb-cyan-ion/40">
+              {playerState.hand.map((card, idx) => {
                 const isSelected = selectedHandUid === card.uid;
+                const centerOffset = idx - (playerState.hand.length - 1) / 2;
+                const fanAngle = Math.max(-8, Math.min(8, centerOffset * 2.2));
                 return (
                   <div
                     key={card.uid}
                     draggable={true}
                     onDragStart={(e) => handleHandCardDragStart(card.uid, e)}
                     onDragEnd={handleDragEnd}
+                    onMouseEnter={() => setHoverInspectCard(card.def)}
+                    onMouseLeave={() => setHoverInspectCard(null)}
+                    onTouchStart={() => {
+                      longPressTimerRef.current = setTimeout(() => {
+                        setHoverInspectCard(card.def);
+                      }, 420);
+                    }}
+                    onTouchEnd={() => {
+                      if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+                    }}
                     onClick={() => {
                       setSelectedHandUid(isSelected ? null : card.uid);
                       setInspectCard(card);
+                      setHoverInspectCard(null);
                     }}
-                    className="shrink-0 cursor-grab active:cursor-grabbing transition-transform hover:-translate-y-1"
+                    style={{ transform: isSelected ? 'translateY(-10px)' : `rotate(${fanAngle}deg)` }}
+                    className="shrink-0 cursor-grab active:cursor-grabbing transition-transform duration-150 hover:-translate-y-3 hover:z-20"
                   >
                     <ChemicalCardView
                       card={card.def}
-                      size="sm"
+                      size="xs"
                       isSelected={isSelected}
                     />
                   </div>
@@ -4619,6 +4962,20 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                 </button>
               )}
 
+              {/* View Match Replay */}
+              {onOpenReplay && lastSavedReplayId && (
+                <button
+                  onClick={() => {
+                    sound.playUiClick();
+                    onOpenReplay(lastSavedReplayId);
+                  }}
+                  className="py-3 px-3.5 rounded-xl bg-amber-950/80 hover:bg-amber-900 border border-amber-500/50 text-amber-200 hover:text-white font-mono font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md"
+                >
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <span>Xem Lại Trận</span>
+                </button>
+              )}
+
               {/* View Match Logs */}
               <button
                 onClick={() => {
@@ -4659,10 +5016,13 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
         </div>
       )}
 
-      {/* SURRENDER CONFIRMATION MODAL (Rulebook v10 tr. 33) */}
+      {/* 2-STEP SURRENDER CONFIRMATION MODAL (Battle Guard Policy) */}
       {showSurrenderModal && (
         <div
-          onClick={() => setShowSurrenderModal(false)}
+          onClick={() => {
+            setShowSurrenderModal(false);
+            setSurrenderStep(1);
+          }}
           className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in"
         >
           <div
@@ -4673,44 +5033,175 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
               <div className="flex items-center gap-2">
                 <Flag className="w-5 h-5 text-red-400" />
                 <h3 className="font-mono font-bold text-red-300 text-sm tracking-wider uppercase">
-                  Xác Nhận Đầu Hàng Trận Đấu
+                  Xác Nhận Đầu Hàng — Bước {surrenderStep}/2
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setShowSurrenderModal(false)}
+                onClick={() => {
+                  setShowSurrenderModal(false);
+                  setSurrenderStep(1);
+                }}
                 className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-xs"
               >
                 ✕
               </button>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-slate-300 space-y-2">
-              <p className="font-bold text-red-200">
-                Bạn có chắc chắn muốn tuyên bố đầu hàng trận đấu này?
-              </p>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                Khi tuyên bố đầu hàng, trận đấu sẽ kết thúc ngay lập tức và đối thủ sẽ giành chiến thắng chung cuộc.
-              </p>
-            </div>
+            {surrenderStep === 1 ? (
+              <div className="p-3.5 rounded-xl bg-red-950/30 border border-red-500/30 text-xs text-slate-300 space-y-2">
+                <p className="font-bold text-red-200">
+                  Bước 1: Bạn có chắc chắn muốn rời khỏi trận đấu này bằng cách đầu hàng?
+                </p>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  Chế độ bảo vệ trận đấu (Battle Guard) đang khóa điều hướng để tránh thoát nhầm. Đầu hàng sẽ kết thúc ván đấu ngay lập tức và xóa bản lưu kết nối lại.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-rose-950/50 border border-rose-500/60 text-xs text-rose-100 space-y-2">
+                <p className="font-black text-rose-200">
+                  Bước 2 (Xác Nhận Cuối Cùng): Nhấn &quot;Đầu Hàng Ngay&quot; để kết thúc trận đấu!
+                </p>
+                <p className="text-[11px] text-rose-300/90 leading-relaxed">
+                  Hành động này không thể hoàn tác. Đối thủ sẽ nhận chiến thắng chung cuộc.
+                </p>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/5">
               <button
                 type="button"
-                onClick={() => setShowSurrenderModal(false)}
+                onClick={() => {
+                  setShowSurrenderModal(false);
+                  setSurrenderStep(1);
+                }}
                 className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono font-bold"
               >
                 Tiếp Tục Thi Đấu
               </button>
-              <button
-                type="button"
-                onClick={handleConfirmSurrender}
-                className="px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-mono font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-red-950/50"
-              >
-                <Flag className="w-3.5 h-3.5" />
-                Đồng Ý Đầu Hàng
-              </button>
+              {surrenderStep === 1 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playUiClick();
+                    setSurrenderStep(2);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-slate-950 font-mono font-black text-xs flex items-center gap-1.5"
+                >
+                  Tiếp Tục Xác Nhận (1/2)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleConfirmSurrender}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-mono font-bold text-xs flex items-center gap-1.5 shadow-lg shadow-red-950/50"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  Đầu Hàng Ngay (2/2)
+                </button>
+              )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* AI THINKING INDICATOR OVERLAY (0.7s – 1.2s natural pacing) */}
+      {aiThinkingText && !aiSpotlight && outcome === 'IN_PROGRESS' && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none animate-fadeIn">
+          <div className="px-5 py-2.5 rounded-full bg-slate-950/95 border border-amber-400/60 shadow-2xl shadow-amber-500/20 flex items-center gap-3">
+            <span className="flex gap-1">
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-bounce" />
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-bounce [animation-delay:120ms]" />
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-bounce [animation-delay:240ms]" />
+            </span>
+            <span className="text-xs sm:text-sm font-bold text-amber-200 tracking-wide">
+              {aiThinkingText}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* AI ENLARGED CARD / REACTION SPOTLIGHT OVERLAY (Center-Screen ~1.1s) */}
+      {aiSpotlight && outcome === 'IN_PROGRESS' && (
+        <div className="fixed inset-0 z-40 pointer-events-none flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-[2px] animate-fadeIn">
+          <div className="max-w-md w-full rounded-2xl bg-slate-950/95 border-2 border-amber-400/80 shadow-[0_0_50px_rgba(245,158,11,0.35)] p-5 flex flex-col items-center gap-3 text-center">
+            <div className="text-[11px] font-mono font-black uppercase tracking-widest px-3 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">
+              Hành Động Đối Thủ • {aiSpotlight.actionType}
+            </div>
+            {aiSpotlight.card && (
+              <div className="transform scale-105 transition-transform">
+                <ChemicalCardView card={aiSpotlight.card} size="md" disableHoverZoom />
+              </div>
+            )}
+            <div className="text-sm sm:text-base font-extrabold text-white leading-snug">
+              {aiSpotlight.subtitleVi}
+            </div>
+            {aiSpotlight.equation && (
+              <div className="w-full px-3 py-2 rounded-xl bg-emerald-950/80 border border-emerald-400/50 font-mono text-xs font-bold text-emerald-300">
+                ⚗️ {aiSpotlight.equation}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* FLOATING HOVER / LONG-PRESS CARD INSPECTOR POPUP */}
+      {hoverInspectCard && !aiSpotlight && (
+        <div className="fixed bottom-28 right-4 z-40 w-72 rounded-2xl bg-slate-950/95 border border-cyan-400/60 shadow-2xl p-3.5 pointer-events-none animate-fadeIn space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <div className="text-xs font-black text-cyan-200">{hoverInspectCard.name}</div>
+              <div className="text-[10px] font-mono text-slate-400">
+                {hoverInspectCard.chemicalFormula || hoverInspectCard.cardType}
+                {hoverInspectCard.atomicNumber ? ` • Z=${hoverInspectCard.atomicNumber}` : ''}
+              </div>
+            </div>
+            <span className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[10px] font-bold">
+              Mana {hoverInspectCard.manaCost}
+            </span>
+          </div>
+          {hoverInspectCard.atk !== undefined && (
+            <div className="flex gap-2 font-mono text-[11px] font-bold">
+              <span className="text-rose-300">ATK {hoverInspectCard.atk}</span>
+              <span className="text-sky-300">DEF {hoverInspectCard.def ?? 0}</span>
+              {hoverInspectCard.level && <span className="text-amber-300">Cấp ★{hoverInspectCard.level}</span>}
+            </div>
+          )}
+          <p className="text-[11px] text-slate-200 leading-relaxed">{hoverInspectCard.effectText}</p>
+          {hoverInspectCard.relatedEquation && (
+            <div className="px-2 py-1 rounded bg-emerald-950/70 border border-emerald-500/40 font-mono text-[10px] text-emerald-300">
+              ⚗️ {hoverInspectCard.relatedEquation}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* COMPACT TOGGLEABLE CORNER BATTLE LOG ("Nhật ký lượt đánh") */}
+      {showCompactBattleLog && (
+        <div className="fixed bottom-4 left-4 z-40 w-80 max-w-[92vw] h-72 rounded-2xl bg-slate-950/95 border border-cyan-500/50 shadow-2xl flex flex-col overflow-hidden animate-fadeIn">
+          <div className="px-3 py-2 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
+            <span className="text-xs font-mono font-bold text-cyan-300 flex items-center gap-1.5">
+              <BookOpen className="w-3.5 h-3.5" />
+              Nhật Ký Lượt Đánh ({logs.length})
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowCompactBattleLog(false)}
+              className="text-xs text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 text-[11px] font-mono">
+            {[...logs].reverse().slice(0, 30).map((log) => (
+              <div key={log.id} className="p-2 rounded-lg bg-slate-900/90 border border-slate-800">
+                <div className="flex justify-between text-[10px] text-slate-400">
+                  <span className="text-cyan-300 font-bold">{log.actor}</span>
+                  <span>L{log.turn} • {PHASE_LABEL_VI[log.phase] || log.phase}</span>
+                </div>
+                <div className="text-slate-200 mt-0.5">{log.message}</div>
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -3,6 +3,11 @@
 
 import { PlayableCardDef } from '../domain/cardGameTypes';
 import { BATCH_CARDS } from './cards/index';
+import {
+  buildMissingElementCards,
+  SIGNATURE_ARCHETYPE_SUPPORT_CARDS,
+} from './generatedElementCards';
+export { ARCHETYPE_DECKS, getArchetypeDeckById, type ArchetypeDeckDef } from './archetypeDecksData';
 
 export const CORE_PLAYABLE_CARDS: PlayableCardDef[] = [
   // ==========================================
@@ -2361,11 +2366,16 @@ export const CORE_PLAYABLE_CARDS: PlayableCardDef[] = [
   }
 ];
 
+export const GENERATED_118_ELEMENT_CARDS: PlayableCardDef[] =
+  buildMissingElementCards(CORE_PLAYABLE_CARDS);
+
 /**
- * Unified full card catalog: Core 129 cards + 7,200 batch cards (Batches 01 to 49) = 7,329 total verified playable cards.
+ * Unified full card catalog: Core cards + all 118 periodic element cards + signature archetype support + 7,200 batch cards.
  */
 export const PLAYABLE_CARDS: PlayableCardDef[] = [
   ...CORE_PLAYABLE_CARDS,
+  ...GENERATED_118_ELEMENT_CARDS,
+  ...SIGNATURE_ARCHETYPE_SUPPORT_CARDS,
   ...BATCH_CARDS
 ];
 

@@ -1,19 +1,14 @@
 //! Deterministic MOBA 2.5D simulation math:
-//! - 12 Elemental Champions (matching `HEROES_CATALOG` plus custom Hero Forge blueprints)
-//! - 11 Chemical Items (boots, physical, magic, defense)
-//! - Deterministic 2D circle/segment projectile collisions & damage/armor/true-damage math
+//! - 12 Elemental Champions (matching `HEROES_CATALOG`)
+//! - 11 Chemical Items + 18 Tier 1->2->3 Branching Items
+//! - Deterministic 2D circle/segment/cone projectile collisions & damage/armor/true-damage math
 //! - Inter-hero chemical reaction triggers (e.g., Na + H2O, Al + Fe, Cl + Ag, U fission)
 //! - 3v3 & 5v5 lane, tower, minion wave, jungle camp, and Elemental Dragon boss state
-//! - `validate_hero_forge_blueprint`: strict Rust stat-bounds & safety validator for AI-generated heroes
+//! - Standalone WASM-ready collision, skill-range, and elemental reaction calculators
 
-use crate::elements::element_by_symbol;
 use crate::reactions::resolve_reaction_trigger;
-use crate::synergy::{
-    validate_skill_loadout, CompiledSkillLoadout, SkillDelivery, SkillPrimitive, SkillSlot,
-};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
-use thiserror::Error;
 
 /// Maximum hero level in Pro MOBA 2.5D.
 pub const MAX_HERO_LEVEL: u8 = 15;
@@ -165,21 +160,6 @@ pub struct SummonerCastResult {
     pub damage_dealt: f32,
     pub heal_amount: f32,
     pub new_pos: Vec2,
-}
-
-/// Result of casting a Card-Forged Q/W/E/R skill inside MOBA 2.5D.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ForgedSkillCastResult {
-    pub hero_id: String,
-    pub slot: SkillSlot,
-    pub card_id: String,
-    pub skill_name_vi: String,
-    pub projectile_id: Option<u64>,
-    pub instant_damage_total: f32,
-    pub shield_granted: f32,
-    pub heal_granted: f32,
-    pub reactions: Vec<MobaReactionEvent>,
-    pub tower_aggro_swapped: bool,
 }
 
 /// Combined structured events returned by `MobaMatchState::step_moba_match`.
@@ -506,8 +486,6 @@ pub struct HeroEntity {
     pub ignite_dps: f32,
     #[serde(default)]
     pub ignite_timer: f32,
-    #[serde(default)]
-    pub equipped_loadout: Option<CompiledSkillLoadout>,
 }
 
 impl HeroEntity {
@@ -691,6 +669,20 @@ pub fn circles_collide(a: Vec2, ra: f32, b: Vec2, rb: f32) -> bool {
     a.distance_sq(b) <= sum * sum
 }
 
+/// Deterministic swept line-segment to circle intersection test.
+pub fn segment_circle_collide(a: Vec2, b: Vec2, center: Vec2, radius: f32) -> bool {
+    let r = radius.max(0.0);
+    let abx = b.x - a.x;
+    let aby = b.y - a.y;
+    let len_sq = abx * abx + aby * aby;
+    if len_sq <= 1e-6 {
+        return a.distance_sq(center) <= r * r;
+    }
+    let t = (((center.x - a.x) * abx + (center.y - a.y) * aby) / len_sq).clamp(0.0, 1.0);
+    let closest = Vec2::new(a.x + abx * t, a.y + aby * t);
+    closest.distance_sq(center) <= r * r
+}
+
 impl MobaMatchState {
     /// Construct a fresh 3v3 or 5v5 Periodic Rift match with lanes, towers, jungle camps, and Elemental Dragon.
     pub fn new(mode: MobaMode, blue_hero_ids: &[&str], red_hero_ids: &[&str]) -> Self {
@@ -746,7 +738,6 @@ impl MobaMatchState {
                     skill_cooldowns: [0.0; 4],
                     ignite_dps: 0.0,
                     ignite_timer: 0.0,
-                    equipped_loadout: None,
                 });
             }
         };
@@ -1385,244 +1376,6 @@ impl MobaMatchState {
         }
     }
 
-    /// Validate and mount a custom Card-Forged `CompiledSkillLoadout` onto a Hero in this MOBA match.
-    pub fn equip_hero_skill_loadout(
-        &mut self,
-        hero_id: &str,
-        loadout: CompiledSkillLoadout,
-        owned_cards: &[String],
-    ) -> Result<(), String> {
-        let def_id = self
-            .heroes
-            .iter()
-            .find(|h| h.id == hero_id)
-            .map(|h| h.hero_def_id.clone())
-            .ok_or_else(|| format!("Unknown hero '{hero_id}'"))?;
-        validate_skill_loadout(&def_id, &loadout, owned_cards).map_err(|e| e.to_string())?;
-        if let Some(h) = self.heroes.iter_mut().find(|h| h.id == hero_id) {
-            h.equipped_loadout = Some(loadout);
-        }
-        Ok(())
-    }
-
-    /// Cast a Card-Forged Q/W/E/R skill mounted via `equip_hero_skill_loadout` inside MOBA 2.5D!
-    pub fn cast_forged_skill(
-        &mut self,
-        hero_id: &str,
-        slot: SkillSlot,
-        target_pos: Vec2,
-    ) -> Result<ForgedSkillCastResult, String> {
-        let h_idx = self
-            .heroes
-            .iter()
-            .position(|h| h.id == hero_id && h.alive)
-            .ok_or_else(|| format!("Hero '{hero_id}' is not alive"))?;
-
-        if self.heroes[h_idx].cc.is_cast_blocked() {
-            return Err("Hero is silenced or stunned and cannot cast skills".into());
-        }
-        let slot_idx = slot.index();
-        if self.heroes[h_idx].skill_cooldowns[slot_idx] > 0.0 {
-            return Err(format!(
-                "Skill {slot:?} on cooldown ({:.1}s)",
-                self.heroes[h_idx].skill_cooldowns[slot_idx]
-            ));
-        }
-
-        let skill = self.heroes[h_idx]
-            .equipped_loadout
-            .as_ref()
-            .and_then(|l| l.slot_skill(slot))
-            .cloned()
-            .ok_or_else(|| format!("No forged card skill mounted in slot {slot:?}"))?;
-
-        if self.heroes[h_idx].mana < skill.mana_cost {
-            return Err(format!(
-                "Insufficient mana: need {:.0}, have {:.0}",
-                skill.mana_cost, self.heroes[h_idx].mana
-            ));
-        }
-
-        // Consume mana, apply CDR-adjusted cooldown, and break bush stealth
-        let cdr = self.heroes[h_idx].cdr_pct();
-        self.heroes[h_idx].mana -= skill.mana_cost;
-        self.heroes[h_idx].skill_cooldowns[slot_idx] = skill.cooldown_secs * (1.0 - cdr);
-        self.heroes[h_idx].stealthed = false;
-        self.heroes[h_idx].stealth_break_timer = 2.0;
-
-        let caster_team = self.heroes[h_idx].team;
-        let scaled_damage =
-            skill.damage + (self.heroes[h_idx].ad + self.heroes[h_idx].ap) * skill.scaling_ratio;
-        let has_true_prim = skill
-            .primitives
-            .iter()
-            .any(|p| matches!(p, SkillPrimitive::RadioactiveTrueDamage | SkillPrimitive::SuperacidMelt));
-        let damage_kind = if has_true_prim {
-            DamageKind::True
-        } else {
-            DamageKind::ChemicalMagic
-        };
-
-        // Self shield / heal / dash primitives
-        if skill.shield_amount > 0.0 {
-            self.heroes[h_idx].shield += skill.shield_amount;
-        }
-        if skill.heal_amount > 0.0 {
-            self.heroes[h_idx].hp =
-                (self.heroes[h_idx].hp + skill.heal_amount).min(self.heroes[h_idx].max_hp);
-        }
-        if skill.delivery == SkillDelivery::DirectionalDash
-            || skill.primitives.iter().any(|p| {
-                matches!(
-                    p,
-                    SkillPrimitive::Dash
-                        | SkillPrimitive::SublimationBlink
-                        | SkillPrimitive::QuantumTunnelDash
-                )
-            })
-        {
-            let cur = self.heroes[h_idx].pos;
-            let dist = cur.distance_to(target_pos).min(skill.range.min(450.0));
-            let norm = Vec2::new(target_pos.x - cur.x, target_pos.y - cur.y).normalized();
-            self.heroes[h_idx].pos = Vec2::new(
-                (cur.x + norm.x * dist).clamp(40.0, self.map_size - 40.0),
-                (cur.y + norm.y * dist).clamp(40.0, self.map_size - 40.0),
-            );
-        }
-
-        let mut projectile_id = None;
-        let mut instant_damage_total = 0.0;
-        let mut reactions = Vec::new();
-        let mut tower_aggro_swapped = false;
-
-        match skill.delivery {
-            SkillDelivery::LineSkillshot | SkillDelivery::ChanneledBeam => {
-                let pid = self.fire_projectile(ProjectileSpec {
-                    owner_id: hero_id.to_string(),
-                    target_pos,
-                    speed: 950.0,
-                    range: skill.range,
-                    radius: 42.0,
-                    damage: scaled_damage,
-                    damage_kind,
-                    chemical_tag: skill.chemical_tag.clone(),
-                })?;
-                projectile_id = Some(pid);
-            }
-            _ => {
-                // Instant AoE / Aura / Trap / Chain pulse centered on target_pos (clamped to range) or caster
-                let origin = if skill.delivery == SkillDelivery::SelfAuraPulse {
-                    self.heroes[h_idx].pos
-                } else {
-                    let cur = self.heroes[h_idx].pos;
-                    let d = cur.distance_to(target_pos);
-                    if d <= skill.range {
-                        target_pos
-                    } else {
-                        let norm = Vec2::new(target_pos.x - cur.x, target_pos.y - cur.y).normalized();
-                        Vec2::new(cur.x + norm.x * skill.range, cur.y + norm.y * skill.range)
-                    }
-                };
-                let aoe_radius = 230.0;
-                let mut damaged_victims = Vec::new();
-                for enemy in &mut self.heroes {
-                    if !enemy.alive || enemy.team == caster_team {
-                        continue;
-                    }
-                    if enemy.pos.distance_to(origin) <= aoe_radius + enemy.radius {
-                        let dealt = compute_moba_damage(
-                            scaled_damage,
-                            damage_kind,
-                            enemy.effective_armor(),
-                            enemy.magic_resist,
-                            0.0,
-                        );
-                        apply_moba_hit(enemy, dealt, damage_kind == DamageKind::True);
-                        instant_damage_total += dealt;
-                        damaged_victims.push(enemy.id.clone());
-
-                        // Apply CC from compiled primitives
-                        if skill.cc_duration_secs > 0.0 {
-                            for prim in &skill.primitives {
-                                match prim {
-                                    SkillPrimitive::CrystalPetrify | SkillPrimitive::CryoStasisFreeze => {
-                                        enemy.cc.petrify = enemy.cc.petrify.max(skill.cc_duration_secs);
-                                    }
-                                    SkillPrimitive::VacuumSilence => {
-                                        enemy.cc.silence = enemy.cc.silence.max(skill.cc_duration_secs);
-                                    }
-                                    SkillPrimitive::AcidArmorShred | SkillPrimitive::HalogenCorrosionDot => {
-                                        enemy.cc.corrosion = enemy.cc.corrosion.max(3.0);
-                                        enemy.cc.corrosion_armor_shred = enemy.cc.corrosion_armor_shred.max(15.0);
-                                    }
-                                    SkillPrimitive::EndothermicFrostSlow => {
-                                        enemy.cc.slow = enemy.cc.slow.max(2.5);
-                                        enemy.cc.slow_pct = enemy.cc.slow_pct.max(0.35);
-                                    }
-                                    SkillPrimitive::Knockup | SkillPrimitive::SolvationKnockbackWave => {
-                                        enemy.cc.knockback = enemy.cc.knockback.max(skill.cc_duration_secs);
-                                    }
-                                    _ => {
-                                        enemy.cc.stun = enemy.cc.stun.max(skill.cc_duration_secs * 0.5);
-                                    }
-                                }
-                            }
-                        }
-
-                        // Trigger real inter-hero chemical reaction!
-                        let partner = enemy
-                            .elemental_status
-                            .clone()
-                            .unwrap_or_else(|| enemy.symbol.clone());
-                        if let Some(rx) = resolve_reaction_trigger(&skill.chemical_tag, &partner, None) {
-                            let bonus = rx.effect.aoe_damage as f32;
-                            let td = rx.effect.true_damage as f32;
-                            if bonus > 0.0 {
-                                apply_moba_hit(enemy, bonus, false);
-                                instant_damage_total += bonus;
-                            }
-                            if td > 0.0 {
-                                apply_moba_hit(enemy, td, true);
-                                instant_damage_total += td;
-                            }
-                            enemy.elemental_status = Some(rx.effect.applied_status.to_string());
-                            reactions.push(MobaReactionEvent {
-                                reaction_id: rx.id.to_string(),
-                                balanced_equation: rx.balanced_equation.to_string(),
-                                attacker_id: hero_id.to_string(),
-                                victim_id: enemy.id.clone(),
-                                bonus_damage: bonus,
-                                true_damage: td,
-                                stun_seconds: f32::from(rx.effect.stun_petrify_turns),
-                                vfx_tag: rx.effect.vfx_tag.to_string(),
-                            });
-                        } else {
-                            enemy.elemental_status = Some(skill.chemical_tag.clone());
-                        }
-                    }
-                }
-                for vid in damaged_victims {
-                    if self.notify_hero_damaged_hero(hero_id, &vid) {
-                        tower_aggro_swapped = true;
-                    }
-                }
-            }
-        }
-
-        Ok(ForgedSkillCastResult {
-            hero_id: hero_id.to_string(),
-            slot,
-            card_id: skill.card_id,
-            skill_name_vi: skill.name_vi,
-            projectile_id,
-            instant_damage_total,
-            shield_granted: skill.shield_amount,
-            heal_granted: skill.heal_amount,
-            reactions,
-            tower_aggro_swapped,
-        })
-    }
-
     /// Full Pro MOBA 2.5D simulation step wrapping `tick(dt)` with:
     /// - 30s Minion Wave spawns (with Plasma Dragon Super Minions)
     /// - Tower Aggro prioritization (minions first, hero swap + escalating +25% damage up to +125%)
@@ -1973,123 +1726,300 @@ fn apply_moba_hit(hero: &mut HeroEntity, amount: f32, true_damage: bool) {
 }
 
 // ============================================================================
-// HERO FORGE AI-GENERATED BLUEPRINT VALIDATOR (STRICT SAFETY & STAT BOUNDS)
+// STANDALONE MOBA COLLISION, SKILL-RANGE & REACTION CALCULATORS (WASM WORKER)
 // ============================================================================
 
-/// Blueprint produced by an AI generator or user editor for custom MOBA champions.
+/// Lightweight circular entity for batch MOBA collision detection.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct HeroForgeBlueprint {
-    pub name: String,
-    pub element_symbol: String,
-    pub role: HeroRole,
-    pub max_hp: f32,
-    pub max_mana: f32,
-    pub attack_damage: f32,
-    pub ability_power: f32,
-    pub armor: f32,
-    pub magic_resist: f32,
-    pub move_speed: f32,
-    pub attack_range: f32,
-    pub skill_q_damage: f32,
-    pub skill_q_cooldown: f32,
-    pub skill_r_damage: f32,
-    pub skill_r_cooldown: f32,
-    pub lore: String,
+pub struct MobaCollisionEntity {
+    pub id: String,
+    pub team: String,
+    pub pos: Vec2,
+    pub radius: f32,
+    #[serde(default)]
+    pub prev_pos: Option<Vec2>,
 }
 
-/// Validation errors returned by `validate_hero_forge_blueprint`.
-#[derive(Debug, Clone, PartialEq, Eq, Error, Serialize, Deserialize)]
-pub enum HeroForgeError {
-    #[error("Invalid or empty hero name (length must be 2..=48)")]
-    InvalidName,
-    #[error("Unsafe content detected in hero text fields")]
-    UnsafeContent,
-    #[error("Unknown periodic element symbol '{0}'")]
-    UnknownElement(String),
-    #[error("Stat '{stat}' value {value} out of allowed bounds [{min}..={max}]")]
-    StatOutOfBounds {
-        stat: &'static str,
-        value: String,
-        min: String,
-        max: String,
-    },
-    #[error("Total combat power budget {budget} exceeds fairness cap {cap}")]
-    PowerBudgetExceeded { budget: u32, cap: u32 },
+/// Detected collision hit pair with penetration depth and contact normal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaCollisionPair {
+    pub source_id: String,
+    pub target_id: String,
+    pub distance: f32,
+    pub penetration: f32,
+    pub normal: Vec2,
 }
 
-/// Strictly validate an AI-generated Hero Forge blueprint so no broken, NaN, XSS/script,
-/// non-elemental, or overpowered champion can enter a match.
-pub fn validate_hero_forge_blueprint(bp: &HeroForgeBlueprint) -> Result<(), HeroForgeError> {
-    let trimmed_name = bp.name.trim();
-    if trimmed_name.len() < 2 || trimmed_name.len() > 48 {
-        return Err(HeroForgeError::InvalidName);
-    }
+/// Input batch for `evaluate_moba_collisions`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaCollisionBatchInput {
+    pub sources: Vec<MobaCollisionEntity>,
+    pub targets: Vec<MobaCollisionEntity>,
+    #[serde(default = "default_true")]
+    pub ignore_same_team: bool,
+}
 
-    // Reject script/HTML injection and profanity/control chars in text fields
-    let combined = format!("{} {}", bp.name, bp.lore).to_ascii_lowercase();
-    const FORBIDDEN: &[&str] = &[
-        "<script",
-        "</script",
-        "javascript:",
-        "onerror=",
-        "onload=",
-        "<iframe",
-        "eval(",
-    ];
-    if FORBIDDEN.iter().any(|bad| combined.contains(bad))
-        || bp.name.chars().any(|c| c.is_control())
-        || bp.lore.len() > 600
-    {
-        return Err(HeroForgeError::UnsafeContent);
-    }
+fn default_true() -> bool {
+    true
+}
 
-    if element_by_symbol(&bp.element_symbol).is_none() {
-        return Err(HeroForgeError::UnknownElement(bp.element_symbol.clone()));
-    }
+/// Output hits from `evaluate_moba_collisions`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaCollisionBatchOutput {
+    pub hits: Vec<MobaCollisionPair>,
+}
 
-    let check = |stat: &'static str, v: f32, min: f32, max: f32| -> Result<(), HeroForgeError> {
-        if !v.is_finite() || v < min || v > max {
-            return Err(HeroForgeError::StatOutOfBounds {
-                stat,
-                value: format!("{v}"),
-                min: format!("{min}"),
-                max: format!("{max}"),
-            });
+/// Evaluate circle-circle & swept segment-circle collisions between projectiles/skills and targets.
+pub fn evaluate_moba_collisions(input: &MobaCollisionBatchInput) -> MobaCollisionBatchOutput {
+    let mut hits = Vec::new();
+    for src in &input.sources {
+        for tgt in &input.targets {
+            if src.id == tgt.id {
+                continue;
+            }
+            if input.ignore_same_team && !src.team.is_empty() && src.team == tgt.team {
+                continue;
+            }
+            let combined_r = (src.radius + tgt.radius).max(0.0);
+            let collided = if let Some(prev) = src.prev_pos {
+                segment_circle_collide(prev, src.pos, tgt.pos, combined_r)
+            } else {
+                circles_collide(src.pos, src.radius, tgt.pos, tgt.radius)
+            };
+            if collided {
+                let dist = src.pos.distance_to(tgt.pos);
+                let penetration = (combined_r - dist).max(0.0);
+                let normal = Vec2::new(tgt.pos.x - src.pos.x, tgt.pos.y - src.pos.y).normalized();
+                hits.push(MobaCollisionPair {
+                    source_id: src.id.clone(),
+                    target_id: tgt.id.clone(),
+                    distance: dist,
+                    penetration,
+                    normal,
+                });
+            }
         }
-        Ok(())
+    }
+    MobaCollisionBatchOutput { hits }
+}
+
+/// Geometric shape of a MOBA skill telegraph & hitbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SkillShape {
+    Circle,
+    Line,
+    Cone,
+}
+
+/// Candidate target for `evaluate_moba_skill_range`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaSkillRangeTarget {
+    pub id: String,
+    pub team: String,
+    pub pos: Vec2,
+    pub radius: f32,
+    #[serde(default)]
+    pub armor: f32,
+    #[serde(default)]
+    pub magic_resist: f32,
+    #[serde(default)]
+    pub elemental_status: Option<String>,
+}
+
+/// Input parameters for evaluating a skill's range & telegraph AoE hits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaSkillRangeInput {
+    pub caster_pos: Vec2,
+    pub caster_team: String,
+    pub aim_pos: Vec2,
+    pub shape: SkillShape,
+    pub range: f32,
+    pub radius_or_width: f32,
+    #[serde(default = "default_cone_angle")]
+    pub cone_angle_deg: f32,
+    #[serde(default)]
+    pub base_damage: f32,
+    #[serde(default = "default_magic_damage")]
+    pub damage_kind: DamageKind,
+    #[serde(default)]
+    pub armor_pen_pct: f32,
+    pub targets: Vec<MobaSkillRangeTarget>,
+}
+
+fn default_cone_angle() -> f32 {
+    60.0
+}
+
+fn default_magic_damage() -> DamageKind {
+    DamageKind::ChemicalMagic
+}
+
+/// Per-target hit report returned by `evaluate_moba_skill_range`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaSkillHitTarget {
+    pub id: String,
+    pub distance_from_caster: f32,
+    pub predicted_damage: f32,
+}
+
+/// Output from `evaluate_moba_skill_range`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaSkillRangeResult {
+    pub clamped_cast_pos: Vec2,
+    pub in_range: bool,
+    pub hit_targets: Vec<MobaSkillHitTarget>,
+}
+
+/// Evaluate skill range clamping, Circle/Line/Cone AoE inclusion, and predicted damage.
+pub fn evaluate_moba_skill_range(input: &MobaSkillRangeInput) -> MobaSkillRangeResult {
+    let raw_dist = input.caster_pos.distance_to(input.aim_pos);
+    let max_range = input.range.max(1.0);
+    let in_range = raw_dist <= max_range;
+    let dir = Vec2::new(
+        input.aim_pos.x - input.caster_pos.x,
+        input.aim_pos.y - input.caster_pos.y,
+    )
+    .normalized();
+    let clamped_cast_pos = if in_range {
+        input.aim_pos
+    } else {
+        Vec2::new(
+            input.caster_pos.x + dir.x * max_range,
+            input.caster_pos.y + dir.y * max_range,
+        )
     };
 
-    check("max_hp", bp.max_hp, 480.0, 960.0)?;
-    check("max_mana", bp.max_mana, 200.0, 550.0)?;
-    check("attack_damage", bp.attack_damage, 38.0, 78.0)?;
-    check("ability_power", bp.ability_power, 0.0, 60.0)?;
-    check("armor", bp.armor, 16.0, 52.0)?;
-    check("magic_resist", bp.magic_resist, 20.0, 48.0)?;
-    check("move_speed", bp.move_speed, 315.0, 375.0)?;
-    check("attack_range", bp.attack_range, 115.0, 600.0)?;
-    check("skill_q_damage", bp.skill_q_damage, 40.0, 125.0)?;
-    check("skill_q_cooldown", bp.skill_q_cooldown, 3.0, 16.0)?;
-    check("skill_r_damage", bp.skill_r_damage, 120.0, 310.0)?;
-    check("skill_r_cooldown", bp.skill_r_cooldown, 35.0, 140.0)?;
+    let half_cone_cos = (input.cone_angle_deg.clamp(5.0, 360.0) * 0.5)
+        .to_radians()
+        .cos();
+    let mut hit_targets = Vec::new();
 
-    // Normalized fairness power budget prevents maxing every stat simultaneously
-    let budget = ((bp.max_hp / 10.0)
-        + bp.attack_damage * 1.4
-        + bp.ability_power * 1.3
-        + bp.armor * 1.2
-        + bp.magic_resist * 1.1
-        + (bp.move_speed - 300.0) * 1.5
-        + (bp.attack_range / 12.0)
-        + (bp.skill_q_damage / bp.skill_q_cooldown) * 3.0
-        + (bp.skill_r_damage / bp.skill_r_cooldown) * 8.0) as u32;
+    for tgt in &input.targets {
+        if !input.caster_team.is_empty() && tgt.team == input.caster_team {
+            continue;
+        }
+        let dist_caster = input.caster_pos.distance_to(tgt.pos);
+        let is_hit = match input.shape {
+            SkillShape::Circle => {
+                clamped_cast_pos.distance_to(tgt.pos) <= input.radius_or_width.max(0.0) + tgt.radius
+            }
+            SkillShape::Line => {
+                let end_pos = Vec2::new(
+                    input.caster_pos.x + dir.x * max_range,
+                    input.caster_pos.y + dir.y * max_range,
+                );
+                segment_circle_collide(
+                    input.caster_pos,
+                    end_pos,
+                    tgt.pos,
+                    input.radius_or_width.max(0.0) * 0.5 + tgt.radius,
+                )
+            }
+            SkillShape::Cone => {
+                if dist_caster > max_range + tgt.radius {
+                    false
+                } else if dist_caster <= tgt.radius + 1.0 {
+                    true
+                } else {
+                    let to_tgt = Vec2::new(
+                        tgt.pos.x - input.caster_pos.x,
+                        tgt.pos.y - input.caster_pos.y,
+                    )
+                    .normalized();
+                    let dot = dir.x * to_tgt.x + dir.y * to_tgt.y;
+                    dot >= half_cone_cos
+                }
+            }
+        };
 
-    const POWER_BUDGET_CAP: u32 = 460;
-    if budget > POWER_BUDGET_CAP {
-        return Err(HeroForgeError::PowerBudgetExceeded {
-            budget,
-            cap: POWER_BUDGET_CAP,
-        });
+        if is_hit {
+            let predicted_damage = compute_moba_damage(
+                input.base_damage,
+                input.damage_kind,
+                tgt.armor,
+                tgt.magic_resist,
+                input.armor_pen_pct,
+            );
+            hit_targets.push(MobaSkillHitTarget {
+                id: tgt.id.clone(),
+                distance_from_caster: dist_caster,
+                predicted_damage,
+            });
+        }
     }
 
-    Ok(())
+    MobaSkillRangeResult {
+        clamped_cast_pos,
+        in_range,
+        hit_targets,
+    }
+}
+
+/// Input parameters for MOBA elemental reaction calculation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaReactionCalcInput {
+    pub actor_element: String,
+    pub target_element_or_status: String,
+    #[serde(default)]
+    pub field_condition: Option<String>,
+    #[serde(default)]
+    pub caster_ap: f32,
+}
+
+/// Calculated MOBA elemental reaction output.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MobaReactionCalcResult {
+    pub triggered: bool,
+    pub reaction_id: Option<String>,
+    pub reaction_name_vi: Option<String>,
+    pub balanced_equation: Option<String>,
+    pub bonus_aoe_damage: f32,
+    pub true_damage: f32,
+    pub heal_and_cleanse: f32,
+    pub shield_granted: f32,
+    pub stun_seconds: f32,
+    pub knockback_units: f32,
+    pub applied_status: Option<String>,
+    pub vfx_tag: Option<String>,
+}
+
+/// Calculate an inter-hero or skill-intersection elemental reaction for MOBA 3v3/5v5.
+pub fn calculate_moba_reaction(input: &MobaReactionCalcInput) -> MobaReactionCalcResult {
+    let Some(rx) = resolve_reaction_trigger(
+        input.actor_element.trim(),
+        input.target_element_or_status.trim(),
+        input.field_condition.as_deref(),
+    ) else {
+        return MobaReactionCalcResult {
+            triggered: false,
+            reaction_id: None,
+            reaction_name_vi: None,
+            balanced_equation: None,
+            bonus_aoe_damage: 0.0,
+            true_damage: 0.0,
+            heal_and_cleanse: 0.0,
+            shield_granted: 0.0,
+            stun_seconds: 0.0,
+            knockback_units: 0.0,
+            applied_status: None,
+            vfx_tag: None,
+        };
+    };
+
+    let ap_scale = 1.0 + (input.caster_ap.max(0.0) / 400.0);
+    MobaReactionCalcResult {
+        triggered: true,
+        reaction_id: Some(rx.id.to_string()),
+        reaction_name_vi: Some(rx.name_vi.to_string()),
+        balanced_equation: Some(rx.balanced_equation.to_string()),
+        bonus_aoe_damage: (rx.effect.aoe_damage as f32) * ap_scale,
+        true_damage: rx.effect.true_damage as f32,
+        heal_and_cleanse: (rx.effect.cleanse_and_heal as f32) * ap_scale,
+        shield_granted: rx.effect.cc_immune_shield as f32,
+        stun_seconds: f32::from(rx.effect.stun_petrify_turns) * 0.85,
+        knockback_units: rx.effect.knockback as f32,
+        applied_status: Some(rx.effect.applied_status.to_string()),
+        vfx_tag: Some(rx.effect.vfx_tag.to_string()),
+    }
 }

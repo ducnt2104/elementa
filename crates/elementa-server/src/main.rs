@@ -29,8 +29,7 @@ async fn main() {
     tracing::info!(
         %addr,
         storage = state.store.backend_name(),
-        gemini_keys = state.gemini_pool.len(),
-        "ELEMENTA v4.0 Rust server listening"
+        "ELEMENTA Rust server listening"
     );
 
     let listener = tokio::net::TcpListener::bind(addr)

@@ -107,6 +107,8 @@ pub struct BoosterOpenResult {
     pub cards: Vec<String>,
     pub rarities: Vec<CardRarity>,
     pub pity_triggered: bool,
+    #[serde(default, rename = "fakeOutUpgrade", alias = "fake_out_upgrade")]
+    pub fake_out_upgrade: bool,
     pub new_pity_counter: u32,
 }
 
@@ -131,6 +133,7 @@ pub fn open_booster_pack(
     let mut cards = Vec::with_capacity(5);
     let mut rarities = Vec::with_capacity(5);
     let mut pulled_high = false;
+    let mut fake_out_upgrade = false;
 
     for slot in 0..5 {
         let mut chosen_rarity = rng
@@ -143,10 +146,21 @@ pub fn open_booster_pack(
             chosen_rarity = CardRarity::Rare;
         }
 
-        // Slot 4 enforces 10-pack Legendary Pity if no Legendary/Mythic pulled yet
+        // Slot 4 enforces 10-pack Legendary Pity if no Legendary/Mythic pulled yet,
+        // and supports dramatic Fake-out Upgrade when an Epic pillar cracks into Legendary/Mythic!
         let pity_now = slot == 4 && !pulled_high && (pity_counter + 1 >= LEGENDARY_PITY_THRESHOLD);
         if pity_now {
+            if matches!(chosen_rarity, CardRarity::Rare | CardRarity::Epic) {
+                fake_out_upgrade = true;
+            }
             chosen_rarity = if rng.next_usize(100) < 15 {
+                CardRarity::MythicIsotope
+            } else {
+                CardRarity::Legendary
+            };
+        } else if slot == 4 && chosen_rarity == CardRarity::Epic && !pulled_high && rng.next_usize(100) < 18 {
+            fake_out_upgrade = true;
+            chosen_rarity = if rng.next_usize(100) < 12 {
                 CardRarity::MythicIsotope
             } else {
                 CardRarity::Legendary
@@ -206,6 +220,7 @@ pub fn open_booster_pack(
         cards,
         rarities,
         pity_triggered,
+        fake_out_upgrade,
         new_pity_counter,
     }
 }

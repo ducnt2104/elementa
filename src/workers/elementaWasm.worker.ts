@@ -1,7 +1,7 @@
-// Dedicated Web Worker running ELEMENTA v4.0 / v4.5 Rust WebAssembly (`elementa-wasm`)
+// Dedicated Web Worker running ELEMENTA Rust WebAssembly (`elementa-wasm`)
 // off the main UI thread with typed request-id RPC dispatch for 60-120 FPS MOBA/VFX,
-// Yu-Gi-Oh! Official-Logic Duel Engine, Cross-Mode Vault & Card-to-MOBA Skill Forge,
-// fuzzy search, TCG rules/AI, A* pathfinding, and Hero Forge validation.
+// TCG Chain Resolver & Chemical Reaction Validator, 4-level TCG AI Bot, MOBA Collision/
+// Skill-Range/Pathfinding/Reaction Calculators, Cross-Mode Synergy Vault, and fuzzy search.
 
 import initWasmModule, {
   wasm_catalog_summary,
@@ -24,26 +24,24 @@ import initWasmModule, {
   wasm_get_shop_catalog,
   wasm_get_tower_floors,
   wasm_moba_buy_item,
-  wasm_moba_cast_forged_skill,
+  wasm_moba_calculate_reaction,
   wasm_moba_cast_summoner,
-  wasm_moba_equip_loadout,
+  wasm_moba_check_collisions,
+  wasm_moba_evaluate_skill_range,
   wasm_moba_find_path,
   wasm_moba_new_match,
   wasm_moba_quick_buy,
   wasm_moba_step,
   wasm_resolve_reaction,
-  wasm_synergy_compatible_cards,
-  wasm_synergy_compile_skill,
-  wasm_synergy_hero_kits,
   wasm_synergy_mastery_table,
-  wasm_synergy_skill_blueprints,
+  wasm_synergy_status,
   wasm_synergy_unlocked_heroes,
-  wasm_synergy_validate_loadout,
   wasm_tcg_ai_choose_move,
   wasm_tcg_apply_action,
   wasm_tcg_new_match,
+  wasm_tcg_resolve_chain,
   wasm_tcg_tower_floor,
-  wasm_validate_hero_forge,
+  wasm_validate_chemical_reaction,
   wasm_vfx_dragon_spine,
   wasm_vfx_electron_orbits,
 } from '../wasm/pkg/elementa_wasm.js';
@@ -64,19 +62,21 @@ export type WasmWorkerMethod =
   | 'get_core_catalog'
   | 'fuzzy_search'
   | 'resolve_reaction'
+  | 'validate_chemical_reaction'
   | 'tcg_new_match'
   | 'tcg_apply_action'
   | 'tcg_ai_choose_move'
+  | 'tcg_resolve_chain'
   | 'tcg_tower_floor'
   | 'moba_new_match'
   | 'moba_step'
   | 'moba_find_path'
-  | 'moba_equip_loadout'
-  | 'moba_cast_forged_skill'
+  | 'moba_check_collisions'
+  | 'moba_evaluate_skill_range'
+  | 'moba_calculate_reaction'
   | 'moba_quick_buy'
   | 'moba_buy_item'
   | 'moba_cast_summoner'
-  | 'validate_hero_forge'
   | 'vfx_dragon_spine'
   | 'vfx_electron_orbits'
   | 'duel_starter_decks'
@@ -86,13 +86,9 @@ export type WasmWorkerMethod =
   | 'duel_apply_action'
   | 'duel_legal_actions'
   | 'duel_ai_choose'
-  | 'synergy_hero_kits'
-  | 'synergy_skill_blueprints'
   | 'synergy_mastery_table'
   | 'synergy_unlocked_heroes'
-  | 'synergy_compatible_cards'
-  | 'synergy_compile_skill'
-  | 'synergy_validate_loadout';
+  | 'synergy_status';
 
 export interface WasmWorkerRequest {
   id: number;
@@ -230,12 +226,16 @@ function dispatchMethod(method: WasmWorkerMethod, args: unknown[]): string {
       return wasm_fuzzy_search(asString(args[0]), asUsize(args[1], 20));
     case 'resolve_reaction':
       return wasm_resolve_reaction(asString(args[0]), asString(args[1]));
+    case 'validate_chemical_reaction':
+      return wasm_validate_chemical_reaction(asString(args[0], '[]'), asString(args[1], ''));
     case 'tcg_new_match':
       return wasm_tcg_new_match(asString(args[0], '{}'));
     case 'tcg_apply_action':
       return wasm_tcg_apply_action(asString(args[0]), asString(args[1]));
     case 'tcg_ai_choose_move':
-      return wasm_tcg_ai_choose_move(asString(args[0]), asString(args[1], 'Chemist'));
+      return wasm_tcg_ai_choose_move(asString(args[0]), asString(args[1], 'Medium'));
+    case 'tcg_resolve_chain':
+      return wasm_tcg_resolve_chain(asString(args[0], '[]'));
     case 'tcg_tower_floor':
       return wasm_tcg_tower_floor(asU8(args[0], 1), asU64BigInt(args[1], 1n));
     case 'moba_new_match':
@@ -258,20 +258,12 @@ function dispatchMethod(method: WasmWorkerMethod, args: unknown[]): string {
         asI32(args[3], 0),
         asI32(args[4], 0),
       );
-    case 'moba_equip_loadout':
-      return wasm_moba_equip_loadout(
-        asString(args[0]),
-        asString(args[1]),
-        asString(args[2], '{}'),
-      );
-    case 'moba_cast_forged_skill':
-      return wasm_moba_cast_forged_skill(
-        asString(args[0]),
-        asString(args[1]),
-        asString(args[2], 'Q'),
-        asNumber(args[3], 0),
-        asNumber(args[4], 0),
-      );
+    case 'moba_check_collisions':
+      return wasm_moba_check_collisions(asString(args[0], '{"sources":[],"targets":[]}'));
+    case 'moba_evaluate_skill_range':
+      return wasm_moba_evaluate_skill_range(asString(args[0], '{}'));
+    case 'moba_calculate_reaction':
+      return wasm_moba_calculate_reaction(asString(args[0], '{}'));
     case 'moba_quick_buy':
       return wasm_moba_quick_buy(asString(args[0]), asString(args[1]));
     case 'moba_buy_item':
@@ -284,8 +276,6 @@ function dispatchMethod(method: WasmWorkerMethod, args: unknown[]): string {
         asNumber(args[3], 0),
         asNumber(args[4], 0),
       );
-    case 'validate_hero_forge':
-      return wasm_validate_hero_forge(asString(args[0]));
     case 'vfx_dragon_spine':
       return wasm_vfx_dragon_spine(
         asNumber(args[0], 0),
@@ -315,30 +305,13 @@ function dispatchMethod(method: WasmWorkerMethod, args: unknown[]): string {
     case 'duel_legal_actions':
       return wasm_duel_legal_actions(asString(args[0]), asUsize(args[1], 0));
     case 'duel_ai_choose':
-      return wasm_duel_ai_choose(asString(args[0]), asString(args[1], 'Chemist'));
-    case 'synergy_hero_kits':
-      return wasm_synergy_hero_kits();
-    case 'synergy_skill_blueprints':
-      return wasm_synergy_skill_blueprints();
+      return wasm_duel_ai_choose(asString(args[0]), asString(args[1], 'Medium'));
     case 'synergy_mastery_table':
       return wasm_synergy_mastery_table();
     case 'synergy_unlocked_heroes':
       return wasm_synergy_unlocked_heroes(asString(args[0], '[]'));
-    case 'synergy_compatible_cards':
-      return wasm_synergy_compatible_cards(asString(args[0]), asString(args[1], '[]'));
-    case 'synergy_compile_skill':
-      return wasm_synergy_compile_skill(
-        asString(args[0]),
-        asString(args[1], 'Q'),
-        asString(args[2]),
-        asString(args[3], '[]'),
-      );
-    case 'synergy_validate_loadout':
-      return wasm_synergy_validate_loadout(
-        asString(args[0]),
-        asString(args[1], '{}'),
-        asString(args[2], '[]'),
-      );
+    case 'synergy_status':
+      return wasm_synergy_status(asString(args[0], '{}'), asString(args[1], '{}'));
   }
 }
 

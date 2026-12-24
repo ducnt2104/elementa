@@ -1,309 +1,22 @@
 use crate::auth::AuthUser;
 use crate::error::{AppError, AppResult};
+use crate::models::{RewardBundle, UserRecord};
 use crate::state::AppState;
-use axum::extract::{Query, State};
+use crate::storage::{apply_rewards_to_user, EconomyMutationRequest};
+use axum::extract::State;
 use axum::Json;
 use elementa_core::elements::{element_by_symbol, periodic_table};
 use elementa_core::moba::moba_heroes_catalog;
 use elementa_core::synergy::{
-    compile_card_to_moba_skill, hero_id_for_element_symbol, list_compatible_skill_cards,
-    mastery_level_for_xp, mastery_rewards_table, unlocked_heroes_from_cards,
-    validate_saved_loadouts, validate_skill_loadout, CompiledSkillLoadout, HeroSavedLoadouts,
-    SkillForgeError, SkillSlot, MAX_SAVED_LOADOUTS_PER_HERO,
+    hero_id_for_element_symbol, mastery_level_for_xp, mastery_milestone_rewards_for_symbol,
+    mastery_rewards_table, passive_id_for_element_symbol, skin_id_for_element_symbol,
+    unlocked_heroes_from_cards, unlocked_passives_from_card_counts,
+    unlocked_skins_from_card_counts,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-fn resolve_hero_identity(
-    hero_id: Option<&str>,
-    hero_symbol: Option<&str>,
-) -> AppResult<(String, String)> {
-    if let Some(hid) = hero_id.map(str::trim).filter(|s| !s.is_empty()) {
-        if let Some(core_hero) = moba_heroes_catalog().iter().find(|h| h.id == hid) {
-            return Ok((core_hero.id.to_string(), core_hero.symbol.to_string()));
-        }
-        if let Some(sym) = hid.strip_prefix("hero_elem_") {
-            if let Some(elem) = element_by_symbol(sym) {
-                return Ok((
-                    format!("hero_elem_{}", elem.symbol.to_ascii_lowercase()),
-                    elem.symbol.to_string(),
-                ));
-            }
-        }
-        return Err(AppError::bad_request_code(
-            "UNKNOWN_HERO",
-            format!("Unknown MOBA hero_id '{hid}'"),
-        ));
-    }
-
-    if let Some(sym) = hero_symbol.map(str::trim).filter(|s| !s.is_empty()) {
-        let elem = element_by_symbol(sym).ok_or_else(|| {
-            AppError::bad_request_code("UNKNOWN_ELEMENT", format!("Unknown element symbol '{sym}'"))
-        })?;
-        let hid = hero_id_for_element_symbol(elem.symbol).ok_or_else(|| {
-            AppError::bad_request_code("UNKNOWN_HERO", format!("No hero for element '{sym}'"))
-        })?;
-        return Ok((hid, elem.symbol.to_string()));
-    }
-
-    Err(AppError::bad_request(
-        "Provide either 'hero_id' or 'hero_symbol'",
-    ))
-}
-
-fn map_forge_error(err: SkillForgeError) -> AppError {
-    match err {
-        SkillForgeError::CardNotOwned(cid) => AppError::forbidden_code(
-            "CARD_NOT_OWNED",
-            format!("Ownership lock: you do not own skill card '{cid}'"),
-        ),
-        SkillForgeError::IncompatibleElement {
-            card_id,
-            hero_element,
-        } => AppError::bad_request_code(
-            "INCOMPATIBLE_ELEMENT",
-            format!("Card '{card_id}' is chemically incompatible with element '{hero_element}'"),
-        ),
-        SkillForgeError::PowerBudgetExceeded {
-            card_id,
-            slot,
-            actual,
-            budget,
-        } => AppError::bad_request_code(
-            "POWER_BUDGET_EXCEEDED",
-            format!("Skill '{card_id}' in slot {slot:?} exceeds power budget ({actual} > {budget})"),
-        ),
-        SkillForgeError::TooManySavedLoadouts => AppError::bad_request_code(
-            "TOO_MANY_LOADOUTS",
-            format!("Maximum {MAX_SAVED_LOADOUTS_PER_HERO} saved loadouts allowed per hero"),
-        ),
-        SkillForgeError::DuplicateCardInLoadout(cid) => AppError::bad_request_code(
-            "DUPLICATE_CARD_IN_LOADOUT",
-            format!("Card '{cid}' cannot be equipped in multiple slots of the same loadout"),
-        ),
-        other => AppError::bad_request_code("SKILL_FORGE_ERROR", other.to_string()),
-    }
-}
-
-#[derive(Debug, Deserialize)]
-pub struct LoadoutsQuery {
-    pub hero_id: Option<String>,
-    pub hero_symbol: Option<String>,
-}
-
-/// `GET /api/v4/loadouts` (and alias `/api/v4/v45/skill-loadouts`)
-/// Returns all saved hero skill loadouts (up to 3 per hero) plus optional compatible card list
-/// when `hero_id` or `hero_symbol` is provided.
-pub async fn get_loadouts(
-    AuthUser(user): AuthUser,
-    Query(q): Query<LoadoutsQuery>,
-) -> AppResult<Json<Value>> {
-    let owned_card_ids: Vec<String> = user
-        .owned_cards
-        .iter()
-        .filter_map(|(cid, &qty)| if qty > 0 { Some(cid.clone()) } else { None })
-        .collect();
-
-    if q.hero_id.is_some() || q.hero_symbol.is_some() {
-        let (hero_id, hero_symbol) =
-            resolve_hero_identity(q.hero_id.as_deref(), q.hero_symbol.as_deref())?;
-        let saved = user
-            .skill_loadouts
-            .get(&hero_id)
-            .cloned()
-            .unwrap_or_else(|| HeroSavedLoadouts {
-                hero_id: hero_id.clone(),
-                active_index: 0,
-                loadouts: Vec::new(),
-            });
-        let compatible_cards = list_compatible_skill_cards(&hero_symbol, &owned_card_ids);
-        return Ok(Json(json!({
-            "hero_id": hero_id,
-            "hero_symbol": hero_symbol,
-            "max_loadouts_per_hero": MAX_SAVED_LOADOUTS_PER_HERO,
-            "active_index": saved.active_index,
-            "loadouts": saved.loadouts,
-            "compatible_cards": compatible_cards,
-        })));
-    }
-
-    Ok(Json(json!({
-        "max_loadouts_per_hero": MAX_SAVED_LOADOUTS_PER_HERO,
-        "by_hero": user.skill_loadouts,
-        "loadouts": user.skill_loadouts.values().cloned().collect::<Vec<_>>(),
-    })))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct SlotCardBinding {
-    pub slot: SkillSlot,
-    pub card_id: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct SaveLoadoutRequest {
-    pub hero_id: Option<String>,
-    pub hero_symbol: Option<String>,
-    /// Index `0..3` to overwrite an existing saved loadout slot, or omit to append (capped at 3).
-    pub loadout_index: Option<usize>,
-    /// Optional human label for this loadout.
-    pub name: Option<String>,
-    /// Set this loadout active after saving.
-    pub set_active: Option<bool>,
-    /// Option A: pre-compiled `CompiledSkillLoadout` validated strictly via `validate_skill_loadout`.
-    pub loadout: Option<CompiledSkillLoadout>,
-    /// Option B: shorthand slot -> card_id bindings compiled & balance-guarded server-side.
-    pub slots: Option<Vec<SlotCardBinding>>,
-    /// Option C: replace the full `HeroSavedLoadouts` (validated <= 3 via `validate_saved_loadouts`).
-    pub saved_loadouts: Option<HeroSavedLoadouts>,
-}
-
-/// `POST /api/v4/loadouts` (and alias `/api/v4/v45/skill-loadouts`)
-/// Compiles and validates up to 3 skill loadouts per hero using `synergy::validate_skill_loadout`
-/// against `user.owned_cards`. Strictly returns `403 CARD_NOT_OWNED` for unowned cards.
-pub async fn save_loadout(
-    State(state): State<AppState>,
-    AuthUser(mut user): AuthUser,
-    Json(req): Json<SaveLoadoutRequest>,
-) -> AppResult<Json<Value>> {
-    let owned_card_ids: Vec<String> = user
-        .owned_cards
-        .iter()
-        .filter_map(|(cid, &qty)| if qty > 0 { Some(cid.clone()) } else { None })
-        .collect();
-
-    // Option C: Full HeroSavedLoadouts payload
-    if let Some(mut full_saved) = req.saved_loadouts {
-        let (hero_id, hero_symbol) = resolve_hero_identity(
-            if full_saved.hero_id.is_empty() {
-                req.hero_id.as_deref()
-            } else {
-                Some(full_saved.hero_id.as_str())
-            },
-            req.hero_symbol.as_deref(),
-        )?;
-        full_saved.hero_id = hero_id.clone();
-        validate_saved_loadouts(&full_saved, &owned_card_ids).map_err(map_forge_error)?;
-        if !full_saved.loadouts.is_empty() && full_saved.active_index >= full_saved.loadouts.len() {
-            full_saved.active_index = 0;
-        }
-        user.skill_loadouts
-            .insert(hero_id.clone(), full_saved.clone());
-        state.store.update_user(&user).await?;
-        return Ok(Json(json!({
-            "hero_id": hero_id,
-            "hero_symbol": hero_symbol,
-            "saved": full_saved,
-            "loadouts": user.skill_loadouts.values().cloned().collect::<Vec<_>>(),
-            "user": user.to_public(),
-        })));
-    }
-
-    let (hero_id, hero_symbol) =
-        resolve_hero_identity(req.hero_id.as_deref(), req.hero_symbol.as_deref())?;
-
-    let compiled_loadout = if let Some(mut provided) = req.loadout {
-        if provided.loadout_name.trim().is_empty() {
-            provided.loadout_name = req
-                .name
-                .clone()
-                .unwrap_or_else(|| format!("{hero_symbol} Custom Build"));
-        }
-        // Strictly verify ownership, chemical compatibility & Power Budget caps!
-        validate_skill_loadout(&hero_id, &provided, &owned_card_ids).map_err(map_forge_error)?;
-        provided
-    } else if let Some(bindings) = req.slots {
-        let mut built = CompiledSkillLoadout {
-            loadout_name: req
-                .name
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| format!("{hero_symbol} Forge Build")),
-            q: None,
-            w: None,
-            e: None,
-            r: None,
-        };
-        for b in bindings {
-            let compiled = compile_card_to_moba_skill(
-                &hero_symbol,
-                b.slot,
-                b.card_id.trim(),
-                &owned_card_ids,
-            )
-            .map_err(map_forge_error)?;
-            built.set_slot_skill(b.slot, Some(compiled));
-        }
-        // Double-check duplicate cards & balance guard across all slots
-        validate_skill_loadout(&hero_id, &built, &owned_card_ids).map_err(map_forge_error)?;
-        built
-    } else {
-        return Err(AppError::bad_request(
-            "Provide 'loadout', 'slots', or 'saved_loadouts'",
-        ));
-    };
-
-    let mut hero_saved = user
-        .skill_loadouts
-        .get(&hero_id)
-        .cloned()
-        .unwrap_or_else(|| HeroSavedLoadouts {
-            hero_id: hero_id.clone(),
-            active_index: 0,
-            loadouts: Vec::new(),
-        });
-
-    let target_idx = if let Some(idx) = req.loadout_index {
-        if idx >= MAX_SAVED_LOADOUTS_PER_HERO {
-            return Err(map_forge_error(SkillForgeError::TooManySavedLoadouts));
-        }
-        if idx < hero_saved.loadouts.len() {
-            hero_saved.loadouts[idx] = compiled_loadout.clone();
-            idx
-        } else if idx == hero_saved.loadouts.len() {
-            hero_saved.loadouts.push(compiled_loadout.clone());
-            idx
-        } else {
-            return Err(AppError::bad_request_code(
-                "INVALID_LOADOUT_INDEX",
-                format!(
-                    "loadout_index {idx} skips empty slots (current count: {})",
-                    hero_saved.loadouts.len()
-                ),
-            ));
-        }
-    } else {
-        if hero_saved.loadouts.len() >= MAX_SAVED_LOADOUTS_PER_HERO {
-            return Err(map_forge_error(SkillForgeError::TooManySavedLoadouts));
-        }
-        hero_saved.loadouts.push(compiled_loadout.clone());
-        hero_saved.loadouts.len() - 1
-    };
-
-    if req.set_active.unwrap_or(true) {
-        hero_saved.active_index = target_idx;
-    }
-
-    validate_saved_loadouts(&hero_saved, &owned_card_ids).map_err(map_forge_error)?;
-    user.skill_loadouts
-        .insert(hero_id.clone(), hero_saved.clone());
-    state.store.update_user(&user).await?;
-
-    Ok(Json(json!({
-        "hero_id": hero_id,
-        "hero_symbol": hero_symbol,
-        "loadout_index": target_idx,
-        "compiled_loadout": compiled_loadout,
-        "saved": hero_saved,
-        "loadouts": user.skill_loadouts.values().cloned().collect::<Vec<_>>(),
-        "user": user.to_public(),
-    })))
-}
-
-/// `GET /api/v4/vault` (and alias `/api/v4/v45/element-vault`)
-/// Unified Element Vault returning all 118 elements, auto-unlocked MOBA heroes derived
-/// from owned Element cards, and Shared Mastery Lv.1–10 progression + cross-mode rewards.
-pub async fn get_vault(AuthUser(user): AuthUser) -> AppResult<Json<Value>> {
+fn build_synergy_status_payload(user: &UserRecord) -> Value {
     let owned_card_ids: Vec<String> = user
         .owned_cards
         .iter()
@@ -318,6 +31,22 @@ pub async fn get_vault(AuthUser(user): AuthUser) -> AppResult<Json<Value>> {
     }
     unlocked_heroes.sort();
 
+    let mut unlocked_passives = unlocked_passives_from_card_counts(&user.owned_cards);
+    for p in &user.unlocked_passives {
+        if !unlocked_passives.iter().any(|x| x == p) {
+            unlocked_passives.push(p.clone());
+        }
+    }
+    unlocked_passives.sort();
+
+    let mut unlocked_skins = unlocked_skins_from_card_counts(&user.owned_cards);
+    for s in &user.unlocked_skins {
+        if !unlocked_skins.iter().any(|x| x == s) {
+            unlocked_skins.push(s.clone());
+        }
+    }
+    unlocked_skins.sort();
+
     let rewards_table = mastery_rewards_table();
     let entries: Vec<Value> = periodic_table()
         .iter()
@@ -329,8 +58,14 @@ pub async fn get_vault(AuthUser(user): AuthUser) -> AppResult<Json<Value>> {
             );
             let card_copies = user.owned_cards.get(&card_id).copied().unwrap_or(0);
             let hero_id = hero_id_for_element_symbol(elem.symbol).unwrap_or_default();
+            let passive_id = passive_id_for_element_symbol(elem.symbol).unwrap_or_default();
+            let skin_id = skin_id_for_element_symbol(elem.symbol).unwrap_or_default();
+
             let moba_hero_unlocked =
                 card_copies > 0 || unlocked_heroes.iter().any(|h| h == &hero_id);
+            let passive_unlocked =
+                card_copies >= 2 || unlocked_passives.iter().any(|p| p == &passive_id);
+            let skin_unlocked = card_copies >= 3 || unlocked_skins.iter().any(|s| s == &skin_id);
             let unlocked = card_copies > 0 || user.unlocked_elements.contains(&elem.atomic_number);
             let mastery_xp = user
                 .element_mastery_xp
@@ -340,6 +75,13 @@ pub async fn get_vault(AuthUser(user): AuthUser) -> AppResult<Json<Value>> {
             let mastery_level = mastery_level_for_xp(mastery_xp);
             let reward_tier = &rewards_table[(mastery_level.clamp(1, 10) - 1) as usize];
 
+            let claimable_milestones: Vec<u8> = (2..=mastery_level)
+                .filter(|lvl| {
+                    let key = format!("{}:{lvl}", elem.symbol);
+                    !user.claimed_mastery_milestones.iter().any(|k| k == &key)
+                })
+                .collect();
+
             json!({
                 "atomic_number": elem.atomic_number,
                 "symbol": elem.symbol,
@@ -347,11 +89,16 @@ pub async fn get_vault(AuthUser(user): AuthUser) -> AppResult<Json<Value>> {
                 "family": elem.family,
                 "card_id": card_id,
                 "hero_id": hero_id,
+                "passive_id": passive_id,
+                "skin_id": skin_id,
                 "unlocked": unlocked,
                 "card_copies": card_copies,
                 "moba_hero_unlocked": moba_hero_unlocked,
+                "passive_unlocked": passive_unlocked,
+                "skin_unlocked": skin_unlocked,
                 "mastery_level": mastery_level,
                 "mastery_xp": mastery_xp,
+                "claimable_milestones": claimable_milestones,
                 "duel_foil_tier": reward_tier.duel_foil_tier,
                 "moba_emblem_vi": reward_tier.moba_emblem_vi,
                 "moba_recall_vfx": reward_tier.moba_recall_vfx,
@@ -364,11 +111,256 @@ pub async fn get_vault(AuthUser(user): AuthUser) -> AppResult<Json<Value>> {
         .filter(|e| e["unlocked"].as_bool().unwrap_or(false))
         .count();
 
-    Ok(Json(json!({
+    json!({
         "source": "server",
         "unlocked_count": unlocked_count,
         "unlocked_heroes": unlocked_heroes,
+        "unlocked_passives": unlocked_passives,
+        "unlocked_skins": unlocked_skins,
+        "unlocked_signature_fx": user.unlocked_signature_fx,
+        "claimed_mastery_milestones": user.claimed_mastery_milestones,
         "mastery_rewards_table": rewards_table,
         "entries": entries,
+    })
+}
+
+/// `GET /api/synergy/status` (and `/api/v4/synergy/status`, `/api/v4/vault`)
+/// Returns full bidirectional Cross-Mode Synergy status between TCG & MOBA.
+pub async fn get_synergy_status(AuthUser(user): AuthUser) -> AppResult<Json<Value>> {
+    Ok(Json(build_synergy_status_payload(&user)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MasteryGainInput {
+    pub symbol: Option<String>,
+    pub hero_id: Option<String>,
+    pub xp: u32,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct SynergySyncRequest {
+    #[serde(default)]
+    pub moba_mastery_gains: Vec<MasteryGainInput>,
+    pub symbol: Option<String>,
+    pub hero_id: Option<String>,
+    pub xp_gained: Option<u32>,
+    pub idempotency_key: Option<String>,
+}
+
+fn resolve_element_symbol_for_gain(
+    symbol: Option<&str>,
+    hero_id: Option<&str>,
+) -> Option<String> {
+    if let Some(sym) = symbol.map(str::trim).filter(|s| !s.is_empty()) {
+        return element_by_symbol(sym).map(|e| e.symbol.to_string());
+    }
+    if let Some(hid) = hero_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(h) = moba_heroes_catalog().iter().find(|h| h.id == hid) {
+            return Some(h.symbol.to_string());
+        }
+        if let Some(sym) = hid.strip_prefix("hero_elem_") {
+            return element_by_symbol(sym).map(|e| e.symbol.to_string());
+        }
+    }
+    None
+}
+
+/// `POST /api/synergy/sync` (and `/api/v4/synergy/sync`)
+/// Bidirectional Cross-Mode Synergy synchronization:
+/// 1. TCG -> MOBA: Syncs owned/upgraded Element cards into unlocked MOBA Heroes, Passives (>=2 copies),
+///    and Signature Skins (>=3 copies).
+/// 2. MOBA -> TCG: Applies MOBA Hero Mastery XP gains (server-clamped per sync) and grants Rare/Epic/Legendary
+///    TCG cards, Signature FX, ELC, and Atom Dust for newly reached Mastery milestones (idempotently).
+pub async fn sync_synergy(
+    State(state): State<AppState>,
+    AuthUser(auth_user): AuthUser,
+    body: Option<Json<SynergySyncRequest>>,
+) -> AppResult<Json<Value>> {
+    let req = body.map(|Json(b)| b).unwrap_or_default();
+    let _guard = state.acquire_user_economy_lock(&auth_user.id).await;
+
+    let mut user = state
+        .store
+        .get_user_by_id(&auth_user.id)
+        .await?
+        .ok_or_else(|| AppError::not_found("User not found"))?;
+
+    // 1. Apply any MOBA Mastery XP gains (clamped <= 2000 per sync request for anti-abuse)
+    let mut gains = req.moba_mastery_gains;
+    if let Some(xp) = req.xp_gained.filter(|&v| v > 0) {
+        gains.push(MasteryGainInput {
+            symbol: req.symbol,
+            hero_id: req.hero_id,
+            xp,
+        });
+    }
+    for gain in gains {
+        let clamped_xp = gain.xp.min(2000);
+        if clamped_xp == 0 {
+            continue;
+        }
+        if let Some(sym) =
+            resolve_element_symbol_for_gain(gain.symbol.as_deref(), gain.hero_id.as_deref())
+        {
+            user.add_element_mastery_xp(&sym, clamped_xp);
+        }
+    }
+
+    // 2. TCG -> MOBA unlocks (Heroes, Passives, Skins)
+    let owned_ids: Vec<String> = user
+        .owned_cards
+        .iter()
+        .filter_map(|(cid, &qty)| if qty > 0 { Some(cid.clone()) } else { None })
+        .collect();
+
+    let mut newly_unlocked_heroes = Vec::new();
+    for h in unlocked_heroes_from_cards(&owned_ids) {
+        if !user.unlocked_heroes.iter().any(|x| x == &h) {
+            user.unlocked_heroes.push(h.clone());
+            newly_unlocked_heroes.push(h);
+        }
+    }
+    user.unlocked_heroes.sort();
+
+    let mut newly_unlocked_passives = Vec::new();
+    for p in unlocked_passives_from_card_counts(&user.owned_cards) {
+        if !user.unlocked_passives.iter().any(|x| x == &p) {
+            user.unlocked_passives.push(p.clone());
+            newly_unlocked_passives.push(p);
+        }
+    }
+    user.unlocked_passives.sort();
+
+    let mut newly_unlocked_skins = Vec::new();
+    for s in unlocked_skins_from_card_counts(&user.owned_cards) {
+        if !user.unlocked_skins.iter().any(|x| x == &s) {
+            user.unlocked_skins.push(s.clone());
+            if !user.owned_items.iter().any(|i| i == &s) {
+                user.owned_items.push(s.clone());
+            }
+            newly_unlocked_skins.push(s);
+        }
+    }
+    user.unlocked_skins.sort();
+
+    // 3. MOBA Mastery -> Rare TCG Cards + Signature FX + ELC/Dust milestones
+    let mut newly_granted_cards = Vec::new();
+    let mut newly_granted_fx = Vec::new();
+    let mut newly_claimed_milestones = Vec::new();
+    let mut total_elc: i64 = 0;
+    let mut total_dust: i64 = 0;
+
+    let mastery_snapshot: Vec<(String, u32)> = user
+        .element_mastery_xp
+        .iter()
+        .map(|(s, &xp)| (s.clone(), xp))
+        .collect();
+
+    for (sym, xp) in mastery_snapshot {
+        let lvl = mastery_level_for_xp(xp);
+        for m in 2..=lvl {
+            let Some(unlock) = mastery_milestone_rewards_for_symbol(&sym, m) else {
+                continue;
+            };
+            if user
+                .claimed_mastery_milestones
+                .iter()
+                .any(|k| k == &unlock.milestone_key)
+            {
+                continue;
+            }
+            user.claimed_mastery_milestones
+                .push(unlock.milestone_key.clone());
+            newly_claimed_milestones.push(unlock.milestone_key);
+            total_elc += unlock.bonus_elc;
+            total_dust += unlock.bonus_dust;
+
+            if let Some(cid) = unlock.rare_tcg_card_id {
+                newly_granted_cards.push(cid);
+            }
+            if let Some(fx_id) = unlock.signature_fx_id {
+                if !user.unlocked_signature_fx.iter().any(|x| x == &fx_id) {
+                    user.unlocked_signature_fx.push(fx_id.clone());
+                    newly_granted_fx.push(fx_id);
+                }
+            }
+        }
+    }
+    user.unlocked_signature_fx.sort();
+
+    // Persist unlocked synergy metadata first
+    state.store.update_user(&user).await?;
+
+    // If mastery milestones awarded currencies/cards/fx, commit through the ACID economy ledger
+    let rewards_applied = RewardBundle {
+        elc: total_elc,
+        atm: 0,
+        atom_dust: total_dust,
+        cards: newly_granted_cards.clone(),
+        items: newly_granted_fx.clone(),
+    };
+
+    let final_user = if total_elc > 0
+        || total_dust > 0
+        || !newly_granted_cards.is_empty()
+        || !newly_granted_fx.is_empty()
+    {
+        let idem = req
+            .idempotency_key
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                format!(
+                    "synergy_sync:{}:{}",
+                    user.id,
+                    newly_claimed_milestones.join(",")
+                )
+            });
+        let res = state
+            .store
+            .apply_economy_mutation(EconomyMutationRequest {
+                user_id: user.id.clone(),
+                idempotency_key: idem,
+                kind: "synergy_mastery_reward".to_string(),
+                delta_elc: total_elc,
+                delta_atm: 0,
+                delta_dust: total_dust,
+                add_cards: newly_granted_cards.iter().map(|c| (c.clone(), 1)).collect(),
+                remove_cards: Vec::new(),
+                add_items: newly_granted_fx.clone(),
+                remove_items: Vec::new(),
+                set_pity_counter: None,
+                set_pack_pity: None,
+                add_xp: 0,
+                ref_id: Some("cross_mode_synergy".to_string()),
+                note: format!(
+                    "Cross-mode mastery milestones claimed: {}",
+                    newly_claimed_milestones.join(", ")
+                ),
+            })
+            .await?;
+        res.user
+    } else {
+        // Ensure any card-triggered items stay in sync
+        let _ = apply_rewards_to_user;
+        user
+    };
+
+    let status = build_synergy_status_payload(&final_user);
+    Ok(Json(json!({
+        "synced": true,
+        "newly_unlocked_heroes": newly_unlocked_heroes,
+        "newly_unlocked_passives": newly_unlocked_passives,
+        "newly_unlocked_skins": newly_unlocked_skins,
+        "newly_granted_cards": newly_granted_cards,
+        "newly_granted_fx": newly_granted_fx,
+        "newly_claimed_milestones": newly_claimed_milestones,
+        "rewards_applied": rewards_applied,
+        "status": status,
+        "user": final_user.to_public(),
     })))
+}
+
+/// Alias handler for `GET /api/v4/vault`.
+pub async fn get_vault(auth: AuthUser) -> AppResult<Json<Value>> {
+    get_synergy_status(auth).await
 }

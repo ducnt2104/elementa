@@ -10,13 +10,12 @@ use elementa_core::moba::{
     MINION_WAVE_INTERVAL_SECS,
 };
 use elementa_core::synergy::{
-    card_unlocks_hero, compile_card_to_moba_skill, hero_unique_kits, list_compatible_skill_cards,
-    mastery_level_for_xp, mastery_rewards_table, mastery_xp_required, skill_blueprints_catalog,
-    unlocked_heroes_from_cards, validate_saved_loadouts, validate_skill_loadout,
-    CompiledSkillLoadout, HeroSavedLoadouts, SkillForgeError, SkillPrimitive, SkillSlot,
-    MASTERY_MAX_LEVEL, MAX_SAVED_LOADOUTS_PER_HERO,
+    card_unlocks_hero, mastery_level_for_xp, mastery_milestone_rewards_for_symbol,
+    mastery_rewards_table, mastery_xp_required, passive_id_for_element_symbol,
+    skin_id_for_element_symbol, unlocked_heroes_from_cards, unlocked_passives_from_card_counts,
+    unlocked_skins_from_card_counts, MASTERY_MAX_LEVEL,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 fn make_standard_duel(auto_skip: bool) -> DuelState {
     let starters = duel_starter_decks();
@@ -797,139 +796,47 @@ fn test_cross_mode_unified_vault_and_shared_mastery_lv1_to_10() {
 }
 
 #[test]
-fn test_unique_kit_guarantee_zero_duplicate_heroes_or_card_blueprints() {
-    // >= 45 Composable Skill Primitives
-    assert!(
-        SkillPrimitive::ALL.len() >= 45,
-        "Expected >= 45 primitives, got {}",
-        SkillPrimitive::ALL.len()
-    );
+fn test_cross_mode_synergy_passives_skins_and_mastery_milestones() {
+    let mut owned_counts = HashMap::new();
+    owned_counts.insert("elem_011_na".to_string(), 3);
+    owned_counts.insert("elem_026_fe".to_string(), 2);
+    owned_counts.insert("elem_001_h".to_string(), 1);
 
-    // 1. ZERO duplicate default MOBA Hero Kits across all 12 Champions
-    let kits = hero_unique_kits();
-    assert_eq!(kits.len(), 12);
-    let mut hero_sigs = HashSet::new();
-    let mut ability_ids = HashSet::new();
-    for kit in kits {
-        let sig = kit.kit_signature();
-        assert!(
-            hero_sigs.insert(sig),
-            "Duplicate hero kit signature detected on {}!",
-            kit.hero_id
-        );
-        for aid in [kit.passive.id, kit.q.id, kit.w.id, kit.e.id, kit.r.id] {
-            assert!(ability_ids.insert(aid), "Duplicate ability id {aid}");
-        }
-    }
+    let passives = unlocked_passives_from_card_counts(&owned_counts);
+    assert!(passives.contains(&passive_id_for_element_symbol("Na").unwrap()));
+    assert!(passives.contains(&passive_id_for_element_symbol("Fe").unwrap()));
+    assert!(!passives.contains(&passive_id_for_element_symbol("H").unwrap()));
 
-    // 2. EVERY Spell/Compound/Field/Trap/Fusion card in cards.rs has a STRICTLY UNIQUE MobaSkillBlueprint!
-    let forgeable_count = card_catalog()
-        .iter()
-        .filter(|c| c.kind != CardKind::ElementUnit)
-        .count();
-    let blueprints = skill_blueprints_catalog();
-    assert_eq!(
-        blueprints.len(),
-        forgeable_count,
-        "Every non-element card must have a MobaSkillBlueprint"
-    );
-    let mut bp_sigs = HashSet::new();
-    for bp in blueprints {
-        assert!(
-            bp_sigs.insert(bp.signature_key.as_str()),
-            "Copy-pasted card skill signature '{}' detected on {}!",
-            bp.signature_key,
-            bp.card_id
-        );
-    }
+    let skins = unlocked_skins_from_card_counts(&owned_counts);
+    assert!(skins.contains(&skin_id_for_element_symbol("Na").unwrap()));
+    assert!(!skins.contains(&skin_id_for_element_symbol("Fe").unwrap()));
+
+    // MOBA Mastery Lv.5 & Lv.10 award Rare TCG Cards + Signature FX
+    let lv5 = mastery_milestone_rewards_for_symbol("Na", 5).expect("Lv5 reward");
+    assert!(lv5.rare_tcg_card_id.is_some());
+    assert!(lv5.signature_fx_id.as_deref().is_some_and(|s| s.contains("na")));
+    assert!(lv5.bonus_elc > 0);
+
+    let lv10 = mastery_milestone_rewards_for_symbol("Fe", 10).expect("Lv10 reward");
+    assert!(lv10.rare_tcg_card_id.is_some());
+    assert!(lv10.signature_fx_id.is_some());
+    assert!(lv10.bonus_elc >= 700);
 }
 
 #[test]
-fn test_skill_forge_compiler_balance_guard_and_loadout_validation() {
-    let owned = vec![
-        "spell_h2o".to_string(),
-        "spell_heavy_rain_h2o".to_string(),
-        "spell_naoh".to_string(),
-        "fusion_halite_titan".to_string(),
-        "trap_alkali_mine".to_string(),
-    ];
-
-    let compat = list_compatible_skill_cards("Na", &owned);
-    assert!(compat.iter().any(|b| b.card_id == "spell_h2o"));
-
-    // Compile all 4 slots (Q, W, E, R) and verify strict Power Budgets (100/110/120/220)
-    let q = compile_card_to_moba_skill("Na", SkillSlot::Q, "spell_h2o", &owned).expect("compile Q");
-    let w = compile_card_to_moba_skill("Na", SkillSlot::W, "spell_naoh", &owned).expect("compile W");
-    let e = compile_card_to_moba_skill("Na", SkillSlot::E, "trap_alkali_mine", &owned).expect("compile E");
-    let r = compile_card_to_moba_skill("Na", SkillSlot::R, "fusion_halite_titan", &owned).expect("compile R");
-
-    assert!(q.computed_power_budget <= 100);
-    assert!(w.computed_power_budget <= 110);
-    assert!(e.computed_power_budget <= 120);
-    assert!(r.computed_power_budget <= 220);
-
-    // Reject unowned card
-    assert_eq!(
-        compile_card_to_moba_skill("Na", SkillSlot::Q, "spell_aqua_regia", &owned),
-        Err(SkillForgeError::CardNotOwned("spell_aqua_regia".into()))
-    );
-    // Reject Element Unit card
-    assert_eq!(
-        compile_card_to_moba_skill("Na", SkillSlot::Q, "elem_011_na", &["elem_011_na".into()]),
-        Err(SkillForgeError::CardNotForgeable("elem_011_na".into()))
-    );
-    // Reject chemically incompatible card (e.g., Uranium/Thermite Metallurgy vs Noble Gas He)
-    assert!(matches!(
-        compile_card_to_moba_skill(
-            "He",
-            SkillSlot::Q,
-            "fusion_thermite_colossus",
-            &["fusion_thermite_colossus".into()]
-        ),
-        Err(SkillForgeError::IncompatibleElement { .. })
-    ));
-
-    // Valid Loadout passes validator
-    let loadout = CompiledSkillLoadout {
-        loadout_name: "Alkali Hydro Burst".into(),
-        q: Some(q.clone()),
-        w: Some(w),
-        e: Some(e),
-        r: Some(r),
-    };
-    assert!(validate_skill_loadout("hero_na_brawler", &loadout, &owned).is_ok());
-
-    // Tampering damage above compiled Balance Guard cap is rejected!
-    let mut tampered = loadout.clone();
-    tampered.q.as_mut().expect("q").damage = 9999.0;
-    assert!(matches!(
-        validate_skill_loadout("hero_na_brawler", &tampered, &owned),
-        Err(SkillForgeError::PowerBudgetExceeded { .. })
-    ));
-
-    // Duplicate card across 2 slots is rejected!
-    let mut dup = loadout.clone();
-    dup.w = Some(q);
-    assert!(matches!(
-        validate_skill_loadout("hero_na_brawler", &dup, &owned),
-        Err(SkillForgeError::DuplicateCardInLoadout(_))
-    ));
-
-    // Max 3 saved loadouts per hero enforced
-    let too_many = HeroSavedLoadouts {
-        hero_id: "hero_na_brawler".into(),
-        active_index: 0,
-        loadouts: vec![loadout.clone(); MAX_SAVED_LOADOUTS_PER_HERO + 1],
-    };
-    assert_eq!(
-        validate_saved_loadouts(&too_many, &owned),
-        Err(SkillForgeError::TooManySavedLoadouts)
+fn test_duel_master_ai_4th_difficulty() {
+    let state = make_standard_duel(true);
+    let act = choose_duel_ai_action(&state, 0, AiDifficulty::Master, 42);
+    let hints = state.compute_legal_actions(0);
+    assert!(
+        hints.iter().any(|h| h.action == act) || matches!(act, DuelAction::AdvancePhase),
+        "Master duel AI must return a legal action"
     );
 }
 
 // ============================================================================
 // 6. PRO MOBA 2.5D: TOWER AGGRO, LAST-HIT +35%, JUNGLE/DRAGON, BUSH STEALTH,
-//    BRANCHING ITEMS, 5 SUMMONER SPELLS, CC TIMERS & FORGED SKILL CASTING
+//    BRANCHING ITEMS, 5 SUMMONER SPELLS & CC TIMERS
 // ============================================================================
 
 #[test]
@@ -1118,48 +1025,6 @@ fn test_pro_moba_last_hit_jungle_dragon_bush_items_summoners_and_forged_skills()
         )
         .expect("Smite");
     assert!(smite_res.damage_dealt >= 1000.0);
-
-    // 6. Mount Card-Forged Skill Loadout and CAST forged Q & W inside MOBA 2.5D!
-    let owned = vec![
-        "spell_h2o".to_string(),
-        "spell_heavy_rain_h2o".to_string(),
-    ];
-    let forged_q =
-        compile_card_to_moba_skill("Na", SkillSlot::Q, "spell_h2o", &owned).expect("forged Q");
-    let forged_w = compile_card_to_moba_skill("Na", SkillSlot::W, "spell_heavy_rain_h2o", &owned)
-        .expect("forged W");
-    let loadout = CompiledSkillLoadout {
-        loadout_name: "Hydro Detonation".into(),
-        q: Some(forged_q),
-        w: Some(forged_w),
-        e: None,
-        r: None,
-    };
-    m.equip_hero_skill_loadout(&na_id, loadout, &owned)
-        .expect("mount forged loadout");
-
-    // Position Na next to Red Cl (carrying Na or primed H2O) and cast forged W (AoE H2O) & forged Q!
-    m.heroes[0].pos = Vec2::new(1200.0, 1200.0);
-    m.heroes[5].pos = Vec2::new(1280.0, 1200.0);
-    m.heroes[5].elemental_status = Some("Na".into()); // Wet + Na triggers Na + H2O reaction!
-    let cl_hp_before = m.heroes[5].hp;
-
-    let cast_w = m
-        .cast_forged_skill(&na_id, SkillSlot::W, Vec2::new(1280.0, 1200.0))
-        .expect("cast forged W");
-    assert!(cast_w.instant_damage_total > 0.0);
-    assert!(
-        cast_w.reactions.iter().any(|r| r.reaction_id == "rx_na_h2o"),
-        "Forged W (H2O) hitting Na-primed enemy must trigger 2Na + 2H2O reaction!"
-    );
-    assert!(m.heroes[5].hp < cl_hp_before);
-
-    let cast_q = m
-        .cast_forged_skill(&na_id, SkillSlot::Q, Vec2::new(1280.0, 1200.0))
-        .expect("cast forged Q");
-    assert!(cast_q.projectile_id.is_some());
-    assert!(m.heroes[0].skill_cooldowns[0] > 0.0);
-    assert!(!m.heroes[0].stealthed, "Casting skill breaks bush stealth");
 }
 
 #[test]

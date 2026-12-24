@@ -17,9 +17,10 @@ use elementa_core::elements::{
     elements_with_tag, periodic_table, radioactive_elements, ElementFamily, StandardState,
 };
 use elementa_core::moba::{
-    circles_collide, compute_moba_damage, moba_heroes_catalog, moba_items_catalog,
-    validate_hero_forge_blueprint, DamageKind, HeroForgeBlueprint, HeroForgeError, HeroRole,
-    MobaMatchState, MobaMode, ProjectileSpec, Team, Vec2,
+    calculate_moba_reaction, circles_collide, compute_moba_damage, evaluate_moba_collisions,
+    evaluate_moba_skill_range, moba_heroes_catalog, moba_items_catalog, DamageKind,
+    MobaCollisionBatchInput, MobaCollisionEntity, MobaMatchState, MobaMode, MobaReactionCalcInput,
+    MobaSkillRangeInput, MobaSkillRangeTarget, ProjectileSpec, SkillShape, Team, Vec2,
 };
 use elementa_core::reactions::{
     find_reactions_for_inputs, reaction_by_id, reactions_by_category, reactions_catalog,
@@ -723,68 +724,94 @@ fn test_moba_simulation_3v3_5v5_items_and_inter_hero_reactions() {
 }
 
 #[test]
-fn test_hero_forge_blueprint_strict_validator() {
-    let valid = HeroForgeBlueprint {
-        name: "Krypton Striker".to_string(),
-        element_symbol: "Kr".to_string(),
-        role: HeroRole::Mage,
-        max_hp: 640.0,
-        max_mana: 420.0,
-        attack_damage: 50.0,
-        ability_power: 40.0,
-        armor: 26.0,
-        magic_resist: 34.0,
-        move_speed: 340.0,
-        attack_range: 520.0,
-        skill_q_damage: 90.0,
-        skill_q_cooldown: 6.5,
-        skill_r_damage: 230.0,
-        skill_r_cooldown: 65.0,
-        lore: "Khí hiếm phát xạ tia laser excimer KrF.".to_string(),
-    };
-    assert!(validate_hero_forge_blueprint(&valid).is_ok());
+fn test_moba_collision_skill_range_reaction_calculators_and_4level_ai() {
+    // 1. Batch circle & swept segment collision check
+    let batch = evaluate_moba_collisions(&MobaCollisionBatchInput {
+        sources: vec![MobaCollisionEntity {
+            id: "proj_na".to_string(),
+            team: "Blue".to_string(),
+            pos: Vec2::new(500.0, 500.0),
+            radius: 25.0,
+            prev_pos: Some(Vec2::new(300.0, 500.0)),
+        }],
+        targets: vec![
+            MobaCollisionEntity {
+                id: "enemy_cl".to_string(),
+                team: "Red".to_string(),
+                pos: Vec2::new(400.0, 510.0),
+                radius: 30.0,
+                prev_pos: None,
+            },
+            MobaCollisionEntity {
+                id: "ally_fe".to_string(),
+                team: "Blue".to_string(),
+                pos: Vec2::new(400.0, 500.0),
+                radius: 30.0,
+                prev_pos: None,
+            },
+        ],
+        ignore_same_team: true,
+    });
+    assert_eq!(batch.hits.len(), 1);
+    assert_eq!(batch.hits[0].target_id, "enemy_cl");
 
-    // Reject XSS script injection
-    let mut xss = valid.clone();
-    xss.lore = "<script>alert(1)</script>".to_string();
-    assert_eq!(
-        validate_hero_forge_blueprint(&xss),
-        Err(HeroForgeError::UnsafeContent)
-    );
+    // 2. Skill range + AoE cone/circle check
+    let range_res = evaluate_moba_skill_range(&MobaSkillRangeInput {
+        caster_pos: Vec2::new(100.0, 100.0),
+        caster_team: "Blue".to_string(),
+        aim_pos: Vec2::new(300.0, 100.0),
+        shape: SkillShape::Circle,
+        range: 400.0,
+        radius_or_width: 120.0,
+        cone_angle_deg: 60.0,
+        base_damage: 150.0,
+        damage_kind: DamageKind::ChemicalMagic,
+        armor_pen_pct: 0.0,
+        targets: vec![MobaSkillRangeTarget {
+            id: "enemy_1".to_string(),
+            team: "Red".to_string(),
+            pos: Vec2::new(340.0, 100.0),
+            radius: 30.0,
+            armor: 30.0,
+            magic_resist: 25.0,
+            elemental_status: Some("H2O".to_string()),
+        }],
+    });
+    assert!(range_res.in_range);
+    assert_eq!(range_res.hit_targets.len(), 1);
+    assert!(range_res.hit_targets[0].predicted_damage > 100.0);
 
-    // Reject non-existent element
-    let mut fake_elem = valid.clone();
-    fake_elem.element_symbol = "Vibranium".to_string();
-    assert!(matches!(
-        validate_hero_forge_blueprint(&fake_elem),
-        Err(HeroForgeError::UnknownElement(_))
-    ));
+    // 3. Inter-hero reaction calculator
+    let rx = calculate_moba_reaction(&MobaReactionCalcInput {
+        actor_element: "Na".to_string(),
+        target_element_or_status: "H2O".to_string(),
+        field_condition: None,
+        caster_ap: 120.0,
+    });
+    assert!(rx.triggered);
+    assert_eq!(rx.reaction_id.as_deref(), Some("rx_na_h2o"));
+    assert!(rx.bonus_aoe_damage > 80.0);
 
-    // Reject NaN / out-of-bounds stats
-    let mut nan_bp = valid.clone();
-    nan_bp.max_hp = f32::NAN;
-    assert!(matches!(
-        validate_hero_forge_blueprint(&nan_bp),
-        Err(HeroForgeError::StatOutOfBounds { .. })
-    ));
+    // 4. 4-Level AI Difficulty parsing & Master level selection
+    assert_eq!(AiDifficulty::parse_str("easy").unwrap(), AiDifficulty::EASY);
+    assert_eq!(AiDifficulty::parse_str("medium").unwrap(), AiDifficulty::MEDIUM);
+    assert_eq!(AiDifficulty::parse_str("hard").unwrap(), AiDifficulty::HARD);
+    assert_eq!(AiDifficulty::parse_str("master").unwrap(), AiDifficulty::MASTER);
+    assert_eq!(AiDifficulty::Master.level(), 4);
 
-    // Reject overpowered all-maxed power budget
-    let mut op = valid.clone();
-    op.max_hp = 960.0;
-    op.attack_damage = 78.0;
-    op.ability_power = 60.0;
-    op.armor = 52.0;
-    op.magic_resist = 48.0;
-    op.move_speed = 375.0;
-    op.attack_range = 600.0;
-    op.skill_q_damage = 125.0;
-    op.skill_q_cooldown = 3.0;
-    op.skill_r_damage = 310.0;
-    op.skill_r_cooldown = 35.0;
-    assert!(matches!(
-        validate_hero_forge_blueprint(&op),
-        Err(HeroForgeError::PowerBudgetExceeded { .. })
-    ));
+    let deck = preset_decks()[0].card_ids.clone();
+    let state = TcgMatchState::new(
+        777,
+        TcgMode::Standard,
+        99,
+        "Human",
+        deck.clone(),
+        "MasterBot",
+        deck,
+    )
+    .expect("create match");
+    let master_move = choose_tcg_ai_action(&state, 0, AiDifficulty::Master, 99);
+    assert!(enumerate_legal_actions(&state, 0).contains(&master_move));
 }
 
 // ============================================================================

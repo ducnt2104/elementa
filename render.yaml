@@ -1,5 +1,5 @@
 # ==============================================================================
-# ELEMENTA v4.0 / v4.5 — 1-Click Render Production Blueprint
+# ELEMENTA Production — Đội ngũ DNT — 1-Click Render Production Blueprint
 # Serves Rust Axum REST API (/api/v4/*), Unified WS Hub (/ws), & Vite SPA (dist/)
 # ==============================================================================
 
@@ -37,10 +37,6 @@ services:
         sync: false
       - key: ADMIN_BOOTSTRAP_NAME
         value: Admin ELEMENTA
-      - key: GEMINI_API_KEYS
-        sync: false
-      - key: GEMINI_MODEL
-        value: gemini-2.0-flash
       - key: RATE_LIMIT_RPM
         value: "300"
       - key: WS_RECONNECT_GRACE_SECS

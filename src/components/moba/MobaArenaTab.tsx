@@ -45,10 +45,36 @@ import {
   Flame,
   Droplets,
   FlaskConical,
-  HelpCircle
+  HelpCircle,
+  Flag,
+  Sliders
 } from 'lucide-react';
+import {
+  ActiveMatchSnapshot,
+  clearActiveMatchSnapshot,
+  saveActiveMatchSnapshot,
+  useBattleGuard,
+} from '../../domain/battleGuard';
+import { MatchReplayRecorder } from '../../domain/matchReplay';
+import {
+  ControlConfigProfile,
+  loadControlConfig,
+  matchesKeyBinding,
+  subscribeControlConfig,
+} from '../../domain/controlConfig';
+import { recordMobaHeroMasteryXp } from '../../domain/crossModeSynergy';
+import { adaptiveAudio } from '../../vfx/soundManagerV4';
+import { triggerFx } from '../../vfx/particleShaderEngine';
 
-interface MobaArenaTabProps {
+function triggerAdaptiveMobaAudio(mode: 'moba_normal' | 'moba_climax' | 'victory') {
+  try {
+    adaptiveAudio.setContext(mode);
+  } catch {
+    // Safe fallback
+  }
+}
+
+export interface MobaArenaTabProps {
   onMatchFinished: (debrief: MobaMatchDebrief) => void;
   openTutorial: () => void;
   settings?: UserSettings;
@@ -56,6 +82,14 @@ interface MobaArenaTabProps {
   onRestartMatch?: () => void;
   unlockedHeroIds?: string[];
   onOpenShop?: () => void;
+  initialMode?: 'SOLO_AI_3V3' | 'SOLO_AI_5V5';
+  initialDifficulty?: BotDifficulty;
+  initialHeroId?: string;
+  onMatchStateChange?: (active: boolean) => void;
+  resumeSnapshot?: ActiveMatchSnapshot | null;
+  onOpenControls?: () => void;
+  onOpenReplay?: (replayId?: string) => void;
+  isActiveView?: boolean;
 }
 
 function resolveTargetData(targetId: string | null | undefined, engine: MobaEngine): TargetEntityData | null {
@@ -168,7 +202,15 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
   onUpdateSettings,
   onRestartMatch,
   unlockedHeroIds,
-  onOpenShop
+  onOpenShop,
+  initialMode = 'SOLO_AI_5V5',
+  initialDifficulty = 'STANDARD',
+  initialHeroId = 'hero_na_brawler',
+  onMatchStateChange,
+  resumeSnapshot,
+  onOpenControls,
+  onOpenReplay,
+  isActiveView = true,
 }) => {
   // Engine & Renderer refs
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -178,7 +220,25 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
   const animFrameIdRef = useRef<number | null>(null);
   const lastTimeRef = useRef<number>(performance.now());
   const lastHudSyncRef = useRef<number>(0);
+  const lastSnapshotSaveRef = useRef<number>(0);
   const matchFinishedRef = useRef<boolean>(false);
+  const matchIdRef = useRef<string>(
+    resumeSnapshot?.mode === 'MOBA' ? resumeSnapshot.matchId : `moba_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+  );
+  const replayRecorderRef = useRef<MatchReplayRecorder>(
+    new MatchReplayRecorder({
+      mode: 'MOBA',
+      playerName: 'Đội Xanh',
+      opponentName: 'Đội Đỏ',
+      modeDetail: `${initialMode === 'SOLO_AI_3V3' ? 'MOBA 3v3' : 'MOBA 5v5'} • ${initialDifficulty}`,
+    }),
+  );
+  const heldMoveKeysRef = useRef<Set<string>>(new Set());
+  const [controlConfig, setControlConfig] = useState<ControlConfigProfile>(() => loadControlConfig());
+  const controlConfigRef = useRef<ControlConfigProfile>(controlConfig);
+  controlConfigRef.current = controlConfig;
+  const [surrenderStep, setSurrenderStep] = useState<0 | 1 | 2>(0);
+  const [matchActive, setMatchActive] = useState<boolean>(true);
 
   // UI state synchronized with engine
   const [isDraftOpen, setIsDraftOpen] = useState(false);
@@ -241,9 +301,30 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
     respawnTimer: 0
   });
 
-  // Initialize engine with default hero
+  // Battle Guard: lock global Nav & browser unload only while MOBA view is visible & active
+  useBattleGuard(Boolean(isActiveView && matchActive), onMatchStateChange);
+
+  // Subscribe to custom controls / Mobile HUD changes
   useEffect(() => {
-    const engine = new MobaEngine('hero_na_brawler', 'SOLO_AI_5V5', 'STANDARD');
+    const unsub = subscribeControlConfig((cfg) => {
+      setControlConfig(cfg);
+      setQuickCast(cfg.quickCast);
+    });
+    setQuickCast(loadControlConfig().quickCast);
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!isActiveView) return;
+    triggerAdaptiveMobaAudio('moba_normal');
+  }, [isActiveView]);
+
+  // Initialize engine with configured hero, mode, difficulty or resume snapshot
+  useEffect(() => {
+    const engine = new MobaEngine(initialHeroId, initialMode, initialDifficulty);
+    if (resumeSnapshot && resumeSnapshot.mode === 'MOBA' && resumeSnapshot.serializedState) {
+      engine.restoreSnapshot(resumeSnapshot.serializedState);
+    }
     engineRef.current = engine;
 
     if (canvasRef.current && minimapCanvasRef.current) {
@@ -263,7 +344,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
       window.removeEventListener('resize', handleResize);
       if (animFrameIdRef.current) cancelAnimationFrame(animFrameIdRef.current);
     };
-  }, []);
+  }, [initialHeroId, initialMode, initialDifficulty]);
 
   // Synchronize graphics settings with renderer
   useEffect(() => {
@@ -287,11 +368,28 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
         return;
       }
 
-      if (engine && renderer && !isPaused) {
+      if (engine && renderer && !isPaused && isActiveView) {
+        // Apply continuous WASD / Arrow directional movement from custom keybindings
+        if (engine.playerHero && !engine.playerHero.isDead && heldMoveKeysRef.current.size > 0) {
+          let vx = 0;
+          let vy = 0;
+          if (heldMoveKeysRef.current.has('UP')) vy -= 1;
+          if (heldMoveKeysRef.current.has('DOWN')) vy += 1;
+          if (heldMoveKeysRef.current.has('LEFT')) vx -= 1;
+          if (heldMoveKeysRef.current.has('RIGHT')) vx += 1;
+          if (vx !== 0 || vy !== 0) {
+            const len = Math.hypot(vx, vy) || 1;
+            engine.playerHero.targetMovePos = {
+              x: Math.max(40, Math.min(2360, engine.playerHero.pos.x + (vx / len) * 140)),
+              y: Math.max(40, Math.min(2360, engine.playerHero.pos.y + (vy / len) * 140)),
+            };
+          }
+        }
+
         engine.update(dt);
         renderer.render(engine, dt);
 
-        // Sync Reaction Alert
+        // Sync Reaction Alert & record into Match Replay
         if (
           engine.latestReactionAlert &&
           engine.latestReactionAlert.timestamp !== lastReactionAlertTimestampRef.current
@@ -307,21 +405,99 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
             note: engine.latestReactionAlert.rule.pedagogicalExplanation
           });
 
+          triggerFx('fx_alkali_water_explosion', {
+            x: 0.5,
+            y: 0.42,
+            equationOverride: engine.latestReactionAlert.equation,
+            intensity: 0.85,
+            silent: true,
+          });
+
+          const mins = Math.floor(engine.matchTimeSeconds / 60).toString().padStart(2, '0');
+          const secs = Math.floor(engine.matchTimeSeconds % 60).toString().padStart(2, '0');
+          replayRecorderRef.current.pushEvent({
+            timeOrTurn: `${mins}:${secs}`,
+            actor: 'REACTION',
+            actionType: 'REACTION',
+            titleVi: `Phản Ứng: ${engine.latestReactionAlert.rule.name_vi}`,
+            detailVi: engine.latestReactionAlert.phenomena,
+            equation: engine.latestReactionAlert.equation,
+            playerVital: Math.round(engine.cores.BLUE.hp),
+            opponentVital: Math.round(engine.cores.RED.hp),
+          });
+
           // Auto clear reaction alert after 4.5s
           reactionAlertTimeoutRef.current = setTimeout(() => {
             setReactionAlert(null);
           }, 4500);
         }
 
+        // Auto-save MOBA Snapshot every 5 seconds for seamless F5 Auto-Reconnect (only when active view)
+        const nowPerf = performance.now();
+        if (isActiveView && engine.status === 'IN_PROGRESS' && nowPerf - lastSnapshotSaveRef.current >= 5000) {
+          lastSnapshotSaveRef.current = nowPerf;
+          const m = Math.floor(engine.matchTimeSeconds / 60).toString().padStart(2, '0');
+          const s = Math.floor(engine.matchTimeSeconds % 60).toString().padStart(2, '0');
+          const bKills = engine.heroes.filter(h => h.team === 'BLUE').reduce((a, h) => a + h.kda.kills, 0);
+          const rKills = engine.heroes.filter(h => h.team === 'RED').reduce((a, h) => a + h.kda.kills, 0);
+          saveActiveMatchSnapshot({
+            matchId: matchIdRef.current,
+            mode: 'MOBA',
+            savedAt: Date.now(),
+            turnOrTime: `${m}:${s} • ${engine.mode === 'SOLO_AI_3V3' ? '3v3' : '5v5'}`,
+            playerSummary: `Đội Xanh ${bKills} (${engine.playerHero?.definition.symbol || 'Na'} Lv.${engine.playerHero?.level || 1})`,
+            opponentSummary: `Đội Đỏ ${rKills} • Nexus ${Math.round(engine.cores.RED.hp)} HP`,
+            serializedState: engine.serializeSnapshot(),
+          });
+
+          // Adaptive audio escalation during Nexus assault or intense teamfights
+          const lowNexus = engine.cores.BLUE.hp < engine.cores.BLUE.maxHp * 0.55 || engine.cores.RED.hp < engine.cores.RED.maxHp * 0.55;
+          const intenseSkirmish = engine.activeTelegraphs.length >= 2 || engine.aoeZones.length >= 3;
+          triggerAdaptiveMobaAudio(lowNexus || intenseSkirmish ? 'moba_climax' : 'moba_normal');
+        }
+
         // Sync Kill Announcement
         if (engine.activeAnnouncement !== activeAnnouncement) {
           setActiveAnnouncement(engine.activeAnnouncement);
+          if (engine.activeAnnouncement) {
+            const m = Math.floor(engine.matchTimeSeconds / 60).toString().padStart(2, '0');
+            const s = Math.floor(engine.matchTimeSeconds % 60).toString().padStart(2, '0');
+            replayRecorderRef.current.pushEvent({
+              timeOrTurn: `${m}:${s}`,
+              actor: engine.activeAnnouncement.killerTeam === 'BLUE' ? 'PLAYER' : 'OPPONENT',
+              actionType: engine.activeAnnouncement.type,
+              titleVi: `${engine.activeAnnouncement.title}: ${engine.activeAnnouncement.subtitle}`,
+              playerVital: Math.round(engine.cores.BLUE.hp),
+              opponentVital: Math.round(engine.cores.RED.hp),
+            });
+          }
         }
 
         // Check Match End
         if ((engine.status === 'VICTORY' || engine.status === 'DEFEAT') && !matchFinishedRef.current) {
           matchFinishedRef.current = true;
+          setMatchActive(false);
+          clearActiveMatchSnapshot();
           const debrief = engine.generateMatchDebrief();
+
+          // Cross-Mode Synergy: grant MOBA Hero Mastery XP (unlocks Rare TCG Cards & Signature FX!)
+          const masteryXp = debrief.outcome === 'VICTORY' ? 120 + debrief.kda.kills * 15 : 55 + debrief.kda.kills * 10;
+          recordMobaHeroMasteryXp(debrief.playerHeroId, masteryXp, debrief.outcome === 'VICTORY');
+
+          // Save lightweight JSON Match Replay
+          const mins = Math.floor(debrief.matchDurationSeconds / 60).toString().padStart(2, '0');
+          const secs = Math.floor(debrief.matchDurationSeconds % 60).toString().padStart(2, '0');
+          replayRecorderRef.current.finishAndSave({
+            outcome: debrief.outcome,
+            turnsOrMinutes: `${mins}:${secs}`,
+            reactionsCount: debrief.reactionsTriggered.length,
+            playerFinalScore: `KDA ${debrief.kda.kills}/${debrief.kda.deaths}/${debrief.kda.assists}`,
+            opponentFinalScore: `Đỏ ${debrief.teamScore.redKills} mạng`,
+          });
+
+          if (debrief.outcome === 'VICTORY') {
+            triggerAdaptiveMobaAudio('victory');
+          }
 
           // Sync match record to Firestore
           try {
@@ -401,7 +577,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
       if (animFrameIdRef.current) cancelAnimationFrame(animFrameIdRef.current);
       if (reactionAlertTimeoutRef.current) clearTimeout(reactionAlertTimeoutRef.current);
     };
-  }, [isPaused, onMatchFinished]);
+  }, [isPaused, isActiveView, onMatchFinished]);
 
   // Restart & Custom Match Handlers
   const handleStartCustomMatch = (heroId: string, mode: MobaGameMode, difficulty: BotDifficulty) => {
@@ -445,143 +621,119 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
   const isAttackMoveModeRef = useRef(isAttackMoveMode);
   isAttackMoveModeRef.current = isAttackMoveMode;
 
-  // Keyboard Controls
+  // Keyboard Controls (Custom Rebindable Desktop Keybindings + WASD/Arrows Movement)
   useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
+    if (!isActiveView) return;
+    const triggerSkillSlot = (slot: 'Q' | 'W' | 'E' | 'R') => {
       const engine = engineRef.current;
       const renderer = rendererRef.current;
       if (!engine || !renderer || !engine.playerHero || engine.playerHero.isDead) return;
-
       const pHero = engine.playerHero;
       const mouseWorld = renderer.mouseWorldPos;
-
-      switch (e.key.toLowerCase()) {
-        case 'a':
-          setIsAttackMoveMode(prev => {
-            const next = !prev;
-            if (renderer) renderer.showAttackRangeCircle = next;
-            if (next) {
-              engine.spawnFloatingText(pHero.pos, 'TẤN CÔNG (A)', '#f59e0b');
-              sound.playUiClick();
-            }
-            return next;
-          });
-          break;
-
-        case 's': // Stop command: cancel movement & auto-attacks
-          pHero.targetMovePos = null;
-          pHero.targetEntityId = null;
-          pHero.path = [];
-          if (renderer.activeAimDecal) renderer.activeAimDecal = null;
-          setIsAttackMoveMode(false);
-          renderer.showAttackRangeCircle = false;
-          engine.spawnFloatingText(pHero.pos, 'DỪNG LẠI (S)', '#94a3b8');
-          sound.playUiClick();
-          break;
-
-        case 'h': // Toggle controls cheat sheet modal
-          setIsControlsModalOpen(prev => !prev);
-          sound.playUiClick();
-          break;
-
-        case 'q':
-          if (quickCastRef.current) {
-            engine.castSkill(pHero, 'Q', mouseWorld);
-          } else if (pHero.skills.q.targetType === 'SKILLSHOT_LINE' || pHero.skills.q.targetType === 'SKILLSHOT_AOE') {
-            renderer.activeAimDecal = {
-              type: pHero.skills.q.targetType === 'SKILLSHOT_LINE' ? 'LINE' : 'AOE',
-              range: pHero.skills.q.range,
-              radius: pHero.skills.q.radius,
-              slot: 'Q',
-              color: pHero.definition.colorTheme
-            };
-          } else {
-            engine.castSkill(pHero, 'Q', mouseWorld);
-          }
-          break;
-
-        case 'w':
-          if (quickCastRef.current) {
-            engine.castSkill(pHero, 'W', mouseWorld);
-          } else if (pHero.skills.w.targetType === 'SKILLSHOT_LINE' || pHero.skills.w.targetType === 'SKILLSHOT_AOE') {
-            renderer.activeAimDecal = {
-              type: pHero.skills.w.targetType === 'SKILLSHOT_LINE' ? 'LINE' : 'AOE',
-              range: pHero.skills.w.range,
-              radius: pHero.skills.w.radius,
-              slot: 'W',
-              color: pHero.definition.colorTheme
-            };
-          } else {
-            engine.castSkill(pHero, 'W', mouseWorld);
-          }
-          break;
-
-        case 'e':
-          if (quickCastRef.current) {
-            engine.castSkill(pHero, 'E', mouseWorld);
-          } else if (pHero.skills.e.targetType === 'SKILLSHOT_LINE' || pHero.skills.e.targetType === 'SKILLSHOT_AOE') {
-            renderer.activeAimDecal = {
-              type: pHero.skills.e.targetType === 'SKILLSHOT_LINE' ? 'LINE' : 'AOE',
-              range: pHero.skills.e.range,
-              radius: pHero.skills.e.radius,
-              slot: 'E',
-              color: pHero.definition.colorTheme
-            };
-          } else {
-            engine.castSkill(pHero, 'E', mouseWorld);
-          }
-          break;
-
-        case 'r':
-          if (quickCastRef.current) {
-            engine.castSkill(pHero, 'R', mouseWorld);
-          } else if (pHero.skills.r.targetType === 'SKILLSHOT_LINE' || pHero.skills.r.targetType === 'SKILLSHOT_AOE') {
-            renderer.activeAimDecal = {
-              type: pHero.skills.r.targetType === 'SKILLSHOT_LINE' ? 'LINE' : 'AOE',
-              range: pHero.skills.r.range,
-              radius: pHero.skills.r.radius,
-              slot: 'R',
-              color: pHero.definition.colorTheme
-            };
-          } else {
-            engine.castSkill(pHero, 'R', mouseWorld);
-          }
-          break;
-
-        case 'd':
-          engine.castFlash(pHero, mouseWorld);
-          break;
-
-        case 'f':
-          engine.castHeal(pHero);
-          break;
-
-        case 'b':
-          engine.startRecall(pHero);
-          break;
-
-        case 'p':
-          setIsShopOpen(prev => !prev);
-          break;
-
-        case 'tab':
-          e.preventDefault();
-          setIsScoreboardOpen(prev => !prev);
-          break;
-
-        case 'escape':
-          setIsPaused(prev => !prev);
-          break;
-
-        case ' ': // Space bar center camera
-          renderer.camera = { ...pHero.pos };
-          break;
+      const sk = pHero.skills[slot.toLowerCase() as 'q' | 'w' | 'e' | 'r'];
+      if (quickCastRef.current) {
+        engine.castSkill(pHero, slot, mouseWorld);
+      } else if (sk.targetType === 'SKILLSHOT_LINE' || sk.targetType === 'SKILLSHOT_AOE') {
+        renderer.activeAimDecal = {
+          type: sk.targetType === 'SKILLSHOT_LINE' ? 'LINE' : 'AOE',
+          range: sk.range,
+          radius: sk.radius,
+          slot,
+          color: pHero.definition.colorTheme,
+        };
+      } else {
+        engine.castSkill(pHero, slot, mouseWorld);
       }
     };
 
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const engine = engineRef.current;
+      const renderer = rendererRef.current;
+      if (!engine || !renderer || !engine.playerHero) return;
+
+      const cfg = controlConfigRef.current.desktop;
+      const pHero = engine.playerHero;
+      const mouseWorld = renderer.mouseWorldPos;
+
+      // Cancel / Pause works even while dead
+      if (matchesKeyBinding(e, cfg.cancel) || e.key === 'Escape') {
+        e.preventDefault();
+        setIsPaused(prev => !prev);
+        return;
+      }
+      if (matchesKeyBinding(e, cfg.scoreboard) || e.key === 'Tab') {
+        e.preventDefault();
+        setIsScoreboardOpen(prev => !prev);
+        return;
+      }
+      if (matchesKeyBinding(e, cfg.quickShop)) {
+        setIsShopOpen(prev => !prev);
+        return;
+      }
+      if (e.key.toLowerCase() === 'h') {
+        setIsControlsModalOpen(prev => !prev);
+        sound.playUiClick();
+        return;
+      }
+
+      if (pHero.isDead) return;
+
+      // Directional Move keys (Arrow keys or WASD if user chose WASD preset)
+      if (matchesKeyBinding(e, cfg.moveUp)) { heldMoveKeysRef.current.add('UP'); return; }
+      if (matchesKeyBinding(e, cfg.moveDown)) { heldMoveKeysRef.current.add('DOWN'); return; }
+      if (matchesKeyBinding(e, cfg.moveLeft)) { heldMoveKeysRef.current.add('LEFT'); return; }
+      if (matchesKeyBinding(e, cfg.moveRight)) { heldMoveKeysRef.current.add('RIGHT'); return; }
+
+      if (matchesKeyBinding(e, cfg.basicAttack)) {
+        setIsAttackMoveMode(prev => {
+          const next = !prev;
+          if (renderer) renderer.showAttackRangeCircle = next;
+          if (next) {
+            engine.spawnFloatingText(pHero.pos, 'TẤN CÔNG', '#f59e0b');
+            sound.playUiClick();
+          }
+          return next;
+        });
+        return;
+      }
+      if (matchesKeyBinding(e, cfg.skill1)) { triggerSkillSlot('Q'); return; }
+      if (matchesKeyBinding(e, cfg.skill2)) { triggerSkillSlot('W'); return; }
+      if (matchesKeyBinding(e, cfg.skill3)) { triggerSkillSlot('E'); return; }
+      if (matchesKeyBinding(e, cfg.ultimate)) { triggerSkillSlot('R'); return; }
+      if (matchesKeyBinding(e, cfg.summonerD)) { engine.castFlash(pHero, mouseWorld); return; }
+      if (matchesKeyBinding(e, cfg.summonerF)) { engine.castHeal(pHero); return; }
+      if (matchesKeyBinding(e, cfg.recall)) { engine.startRecall(pHero); return; }
+
+      if (e.key.toLowerCase() === 's') {
+        pHero.targetMovePos = null;
+        pHero.targetEntityId = null;
+        pHero.path = [];
+        if (renderer.activeAimDecal) renderer.activeAimDecal = null;
+        setIsAttackMoveMode(false);
+        renderer.showAttackRangeCircle = false;
+        engine.spawnFloatingText(pHero.pos, 'DỪNG LẠI', '#94a3b8');
+        sound.playUiClick();
+      } else if (e.key === ' ') {
+        renderer.camera = { ...pHero.pos };
+      }
+    };
+
+    const handleKeyUp = (e: KeyboardEvent) => {
+      const cfg = controlConfigRef.current.desktop;
+      if (matchesKeyBinding(e, cfg.moveUp)) heldMoveKeysRef.current.delete('UP');
+      if (matchesKeyBinding(e, cfg.moveDown)) heldMoveKeysRef.current.delete('DOWN');
+      if (matchesKeyBinding(e, cfg.moveLeft)) heldMoveKeysRef.current.delete('LEFT');
+      if (matchesKeyBinding(e, cfg.moveRight)) heldMoveKeysRef.current.delete('RIGHT');
+    };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, [isActiveView]);
 
   // Unified Pointer & Touch Action Handler
   const processCanvasAction = (
@@ -1150,7 +1302,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
         className="w-full flex-1 cursor-crosshair block touch-none focus:outline-none"
       />
 
-      {/* 3.5 VIRTUAL JOYSTICK FOR TOUCH & MOBILE */}
+      {/* 3.5 VIRTUAL JOYSTICK FOR TOUCH & MOBILE (Respects Mobile HUD Editor scale & opacity) */}
       <div
         ref={joystickBaseRef}
         onMouseDown={handleJoystickMouseDown}
@@ -1158,7 +1310,13 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
         onTouchMove={handleJoystickTouchMove}
         onTouchEnd={handleJoystickTouchEnd}
         onTouchCancel={handleJoystickTouchEnd}
-        className="absolute bottom-6 left-6 z-30 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-cyan-500/40 bg-slate-950/60 backdrop-blur-md flex items-center justify-center touch-none select-none shadow-[0_0_20px_rgba(6,182,212,0.25)] pointer-events-auto"
+        style={{
+          left: `${Math.max(4, Math.min(35, controlConfig.mobileHud.joystick.xPct - 6))}%`,
+          top: `${Math.max(45, Math.min(84, controlConfig.mobileHud.joystick.yPct - 8))}%`,
+          transform: `scale(${controlConfig.mobileHud.joystick.scale})`,
+          opacity: controlConfig.mobileHud.joystick.opacity,
+        }}
+        className="absolute z-30 w-28 h-28 sm:w-32 sm:h-32 rounded-full border-2 border-cyan-500/40 bg-slate-950/60 backdrop-blur-md flex items-center justify-center touch-none select-none shadow-[0_0_20px_rgba(6,182,212,0.25)] pointer-events-auto"
         title="Cần Điều Khiển Cảm Ứng (Virtual Joystick)"
       >
         {/* Cardinal Direction Ticks */}
@@ -1635,7 +1793,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
 
               <div className="bg-slate-900/90 p-3.5 rounded-xl border border-slate-800 space-y-2">
                 <h4 className="font-bold text-amber-300 flex items-center gap-1.5 text-xs uppercase tracking-wider">
-                  🎯 ĐIỀU KHIỂN CHIẾN ĐẤU (PRO MOBA)
+                  🎯 ĐIỀU KHIỂN CHIẾN ĐẤU MOBA
                 </h4>
                 <div className="space-y-1.5 font-mono">
                   <div className="flex justify-between items-center"><span className="text-emerald-400 font-bold">[Chuột Phải]</span> <span className="text-slate-300">Di chuyển / Tấn công mục tiêu</span></div>
@@ -1676,6 +1834,144 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
                 Đã Rõ, Vào Trận Ngay!
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9.8 PAUSE & 2-STEP SURRENDER OVERLAY (Battle Guard Policy) */}
+      {isPaused && (
+        <div className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn">
+          <div className="max-w-md w-full rounded-2xl bg-[#0B0F19] border border-cyan-500/50 shadow-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-black text-white uppercase tracking-wider">
+                  Tạm Dừng Trận Đấu MOBA
+                </h3>
+                <p className="text-xs text-slate-400">
+                  {engineRef.current?.mode === 'SOLO_AI_3V3' ? 'Chế độ 3v3' : 'Chế độ 5v5'} • Thời gian {hudState.matchTime}
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setIsPaused(false);
+                  setSurrenderStep(0);
+                }}
+                className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {surrenderStep === 0 ? (
+              <div className="space-y-2.5">
+                <button
+                  onClick={() => {
+                    sound.playUiClick();
+                    setIsPaused(false);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  Tiếp Tục Trận Đấu
+                </button>
+
+                {onOpenControls && (
+                  <button
+                    onClick={() => {
+                      sound.playUiClick();
+                      onOpenControls();
+                    }}
+                    className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-slate-700 font-bold text-xs flex items-center justify-center gap-2"
+                  >
+                    <Sliders className="w-4 h-4 text-cyan-400" />
+                    Tùy Chỉnh Phím &amp; Mobile HUD
+                  </button>
+                )}
+
+                <button
+                  onClick={() => {
+                    sound.playUiClick();
+                    setIsDraftOpen(true);
+                    setIsPaused(false);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-bold text-xs"
+                >
+                  Đổi Tướng / Chế Độ 3v3 &amp; 5v5
+                </button>
+
+                <button
+                  onClick={() => {
+                    sound.playUiClick();
+                    setSurrenderStep(1);
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-500/40 font-bold text-xs flex items-center justify-center gap-2"
+                >
+                  <Flag className="w-4 h-4" />
+                  Đầu Hàng &amp; Thoát Trận (2 Bước)
+                </button>
+              </div>
+            ) : surrenderStep === 1 ? (
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-xl bg-amber-950/40 border border-amber-500/40 text-xs text-amber-100">
+                  <div className="font-bold mb-1">Xác Nhận Bước 1/2: Đầu Hàng Trận Đấu?</div>
+                  <p className="text-amber-200/80">
+                    Chế độ bảo vệ trận đấu (Battle Guard) đang hoạt động. Bạn có chắc muốn đầu hàng và rời khỏi đấu trường MOBA?
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setSurrenderStep(0)}
+                    className="flex-1 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold"
+                  >
+                    Quay Lại
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playUiClick();
+                      setSurrenderStep(2);
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-black"
+                  >
+                    Tiếp Tục (1/2)
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-xl bg-rose-950/60 border border-rose-500/60 text-xs text-rose-100">
+                  <div className="font-black mb-1">Xác Nhận Cuối Cùng (Bước 2/2)</div>
+                  <p className="text-rose-200/90">
+                    Nhấn &quot;Đầu Hàng Ngay&quot; để kết thúc trận đấu. Bản lưu kết nối lại sẽ bị xóa.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setSurrenderStep(0)}
+                    className="flex-1 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold"
+                  >
+                    Hủy Bỏ
+                  </button>
+                  <button
+                    onClick={() => {
+                      sound.playErrorFizzle();
+                      clearActiveMatchSnapshot();
+                      setMatchActive(false);
+                      setSurrenderStep(0);
+                      setIsPaused(false);
+                      const eng = engineRef.current;
+                      if (eng) {
+                        eng.status = 'DEFEAT';
+                        matchFinishedRef.current = true;
+                        onMatchFinished(eng.generateMatchDebrief());
+                      }
+                    }}
+                    className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black"
+                  >
+                    Đầu Hàng Ngay (2/2)
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

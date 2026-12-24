@@ -1,5 +1,12 @@
 // src/audio/soundEngine.ts
 // Native Web Audio API Procedural Synthesizer for ELEMENTA (Zero-latency, 100% Offline)
+// Synchronized with adaptiveAudio mixer settings (Master, SFX, Mute).
+
+import {
+  adaptiveAudio,
+  type AdaptiveAudioContext,
+  type AudioMixerSettings,
+} from '../vfx/soundManagerV4';
 
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -9,7 +16,37 @@ export class SoundEngine {
   private volume: number = 0.7;
 
   constructor() {
-    // Lazy init on first user interaction
+    // Sync initial & live volume/mute with unified Adaptive Audio Mixer
+    const initial = adaptiveAudio.getSettings();
+    this.isMuted = initial.muted;
+    this.volume = Math.max(0, Math.min(1, initial.masterVolume * initial.sfxVolume));
+    adaptiveAudio.subscribeSettings((snap: AudioMixerSettings) => {
+      this.isMuted = snap.muted;
+      this.volume = Math.max(0, Math.min(1, snap.masterVolume * snap.sfxVolume));
+      if (this.sfxGain && this.ctx) {
+        this.sfxGain.gain.setTargetAtTime(
+          this.isMuted ? 0 : this.volume,
+          this.ctx.currentTime,
+          0.02,
+        );
+      }
+    });
+  }
+
+  public setAdaptiveContext(context: AdaptiveAudioContext): void {
+    adaptiveAudio.setContext(context);
+  }
+
+  public getAudioMixerState(): AudioMixerSettings {
+    return adaptiveAudio.getSettings();
+  }
+
+  public playPackHeartbeat(intensity = 0.5): void {
+    adaptiveAudio.playPackHeartbeat(intensity);
+  }
+
+  public playFakeoutShatter(): void {
+    adaptiveAudio.playFakeoutShatter();
   }
 
   private initContext() {

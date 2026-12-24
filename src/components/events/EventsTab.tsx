@@ -103,7 +103,7 @@ export const EventsTab: React.FC<EventsTabProps> = ({
             </h1>
             <div className="flex flex-wrap gap-2 text-xs font-mono text-slate-300">
               <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-amber-500/30 text-amber-200">Thẻ Foil Hiếm</span>
-              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-cyan-500/30 text-cyan-200">+Shards &amp; Tokens</span>
+              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-cyan-500/30 text-cyan-200">+ATM &amp; ELC</span>
               <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-emerald-500/30 text-emerald-200">Điểm Danh 7 Ngày</span>
             </div>
           </div>
@@ -237,13 +237,13 @@ export const EventsTab: React.FC<EventsTabProps> = ({
                       {evt.rewards.elementalShards > 0 && (
                         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-950/50 border border-cyan-800/50 text-cyan-300 font-semibold">
                           <Coins className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                          <span>+{evt.rewards.elementalShards} Shards</span>
+                          <span>+{evt.rewards.elementalShards} ATM</span>
                         </div>
                       )}
                       {evt.rewards.knowledgeTokens > 0 && (
                         <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-purple-950/50 border border-purple-800/50 text-purple-300 font-semibold">
                           <BookOpen className="w-3.5 h-3.5 text-purple-400 shrink-0" />
-                          <span>+{evt.rewards.knowledgeTokens} Tokens</span>
+                          <span>+{evt.rewards.knowledgeTokens} ELC</span>
                         </div>
                       )}
                       {evt.rewards.xp > 0 && (

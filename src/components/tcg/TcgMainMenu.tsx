@@ -7,8 +7,9 @@
 import React, { useState } from 'react';
 import { PlayerProfile } from '../../domain/types';
 import { sound } from '../../audio/soundEngine';
-import { PLAYABLE_CARDS } from '../../data/playableCardsData';
+import { PLAYABLE_CARDS, ARCHETYPE_DECKS } from '../../data/playableCardsData';
 import { TcgHistoryModal } from './TcgHistoryModal';
+import { evaluateCrossModeSynergy } from '../../domain/crossModeSynergy';
 import {
   Sword,
   ShoppingBag,
@@ -85,6 +86,7 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
   const completedCampaign = (profile.completedCampaignStages || []).length;
   const activeDeckName = profile.activeDuelDeck?.name || 'Bộ Bài Khởi Nguyên';
   const activeDeckCount = profile.activeDuelDeck?.mainDeck.length || 40;
+  const synergy = evaluateCrossModeSynergy(profile);
 
   const handleJoinRoom = () => {
     sound.playUiClick();
@@ -151,6 +153,33 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
             <span className="text-emerald-400">Hạng Bot:</span>
             <span className="text-ivory font-bold">{tcgBotRank.tier} {tcgBotRank.division} ({tcgBotRank.mmr} MMR)</span>
           </div>
+        </div>
+      </div>
+
+      {/* Cross-Mode Synergy Strip: TCG Cards -> MOBA Heroes & Passives */}
+      <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/60 via-navy/80 to-amber-950/40 border border-cyan-500/30 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-300">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div>
+            <div className="text-xs font-black uppercase tracking-wider text-cyan-300">
+              Cộng Hưởng Liên Chế Độ (TCG ⇄ MOBA) • {ARCHETYPE_DECKS.length} Bộ Bài Mẫu
+            </div>
+            <p className="text-xs text-slate-300 mt-0.5">
+              Thu thập thẻ Nguyên tố trong TCG tự động mở khóa Tướng MOBA ({synergy.heroesUnlockedBySynergy}/{synergy.totalLinkedHeroes}), Nội tại ({synergy.passivesUnlockedCount}) &amp; Skin ({synergy.skinsUnlockedCount}).
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 text-xs font-mono">
+          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold">
+            118 Nguyên Tố Đầy Đủ
+          </span>
+          {synergy.claimableRewardsCount > 0 && (
+            <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/50 text-amber-200 font-black animate-pulse">
+              +{synergy.claimableRewardsCount} Quà Thông Thạo MOBA
+            </span>
+          )}
         </div>
       </div>
 

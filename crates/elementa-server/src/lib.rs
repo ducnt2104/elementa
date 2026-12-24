@@ -1,4 +1,4 @@
-pub mod ai_proxy;
+pub mod audio_proxy;
 pub mod auth;
 pub mod cache;
 pub mod config;

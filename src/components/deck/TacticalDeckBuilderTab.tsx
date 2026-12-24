@@ -15,6 +15,7 @@ import {
   DeckSynergyAnalysis,
   TournamentFormat,
   PREBUILT_DECKS,
+  ARCHETYPE_DECKS,
   TOTAL_DECK_SLOTS,
   MIN_MAIN_DECK_CARDS,
   MAX_MAIN_DECK_CARDS,
@@ -101,6 +102,8 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const CARDS_PER_PAGE = 36;
   const [selectedInspectCard, setSelectedInspectCard] = useState<PlayableCardDef | null>(null);
+  const [hoverInspectCard, setHoverInspectCard] = useState<PlayableCardDef | null>(null);
+  const [showArchetypeDrawer, setShowArchetypeDrawer] = useState<boolean>(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
   const [showDeepScienceInspector, setShowDeepScienceInspector] = useState<boolean>(false);
   const [notification, setNotification] = useState<string | null>(null);
@@ -494,20 +497,82 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
 
   return (
     <div className="min-h-screen bg-obsidian text-ivory p-4 max-w-7xl mx-auto flex flex-col gap-4 select-none">
-      {/* 9-Slot Deck Governance Selector Bar */}
+      {/* 10 Prebuilt Archetype Decks Selector & Governance Bar */}
       <div className="p-3 rounded-xl bg-navy/80 border border-navy-light/60 flex flex-col gap-2 shadow-xl">
-        <div className="flex items-center justify-between text-xs font-mono text-cyan-ion">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-cyan-ion">
           <span className="font-bold flex items-center gap-1.5 uppercase tracking-wider">
             <Layers className="w-4 h-4 text-cyan-400" />
-            9 Ô Bộ Bài Cá Nhân (Deck Governance) — Đang chọn: Ô {activeSlotIndex + 1}
+            {TOTAL_DECK_SLOTS} Ô Bộ Bài Cá Nhân — Đang chọn: Ô {activeSlotIndex + 1}
           </span>
-          <span className="text-[11px] text-slate-400">
-            {deckSlots.filter(s => s.mainDeck.length >= MIN_MAIN_DECK_CARDS).length} / {TOTAL_DECK_SLOTS} Bộ bài sẵn sàng
-          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                sound.playUiClick();
+                setShowArchetypeDrawer((prev) => !prev);
+              }}
+              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold text-[11px] flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              {showArchetypeDrawer ? 'Ẩn 10 Bộ Bài Mẫu' : `10 Bộ Bài Mẫu (${ARCHETYPE_DECKS.length})`}
+            </button>
+            <span className="text-[11px] text-slate-400">
+              {deckSlots.filter(s => s.mainDeck.length >= MIN_MAIN_DECK_CARDS).length} / {TOTAL_DECK_SLOTS} Sẵn sàng
+            </span>
+          </div>
         </div>
 
-        {/* 9 Horizontal Slots Row */}
-        <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-9 gap-1.5">
+        {/* Expandable 10 Balanced Archetype Decks Gallery */}
+        {showArchetypeDrawer && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 p-2 rounded-xl bg-slate-950/80 border border-amber-500/30">
+            {ARCHETYPE_DECKS.map((arch) => {
+              const ownedMatchCount = arch.mainDeck.filter((id) => (collectionOwned[id] || 0) > 0).length;
+              return (
+                <div
+                  key={arch.id}
+                  className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-cyan-400/50 flex flex-col justify-between gap-2 transition-all"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: arch.accentColor }}
+                      />
+                      <span className="text-[10px] font-mono text-slate-400">{arch.difficulty}</span>
+                    </div>
+                    <div className="text-xs font-extrabold text-white mt-1 line-clamp-1">{arch.name}</div>
+                    <div className="text-[10px] text-slate-400 line-clamp-2 mt-0.5">{arch.subtitle}</div>
+                    <div className="text-[10px] font-mono text-emerald-300 mt-1 truncate">
+                      ⚗️ {arch.signatureEquation}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800">
+                    <span className="text-[10px] font-mono text-cyan-300">
+                      {ownedMatchCount}/{arch.mainDeck.length} lá
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sound.playCardSelect();
+                        setDeckName(arch.name);
+                        setMainDeckCardIds([...arch.mainDeck]);
+                        setExtraDeckCardIds([...arch.extraDeck]);
+                        setSideDeckCardIds([]);
+                        showNotice(`Đã nạp bộ bài mẫu [${arch.name}] (40 lá) vào Ô ${activeSlotIndex + 1}!`);
+                      }}
+                      className="px-2 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-[10px]"
+                    >
+                      Nạp Deck
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Horizontal Slots Row */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 md:grid-cols-10 gap-1.5">
           {deckSlots.map((slot, idx) => {
             const isCurrent = activeSlotIndex === idx;
             const slotValidation = DeckManagementService.validateDeck(slot.mainDeck, slot.extraDeck);
@@ -1167,7 +1232,7 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 overflow-y-auto max-h-[520px] p-1.5 scrollbar-thin scrollbar-thumb-cyan-ion/40">
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-2 overflow-y-auto max-h-[540px] p-1.5 scrollbar-thin scrollbar-thumb-cyan-ion/40">
               {paginatedCatalog.map((card) => {
                 const countInDeck = deckCardCounts[card.id] || 0;
                 const maxOwned = collectionOwned[card.id] || 0;
@@ -1175,15 +1240,17 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
                 return (
                   <div
                     key={card.id}
+                    onMouseEnter={() => setHoverInspectCard(card)}
+                    onMouseLeave={() => setHoverInspectCard(null)}
                     onClick={() => setSelectedInspectCard(card)}
-                    className={`relative cursor-pointer transition-all flex flex-col p-1.5 rounded-xl border group ${
+                    className={`relative cursor-pointer transition-all flex flex-col p-1 rounded-xl border group ${
                       maxOwned === 0
                         ? 'bg-black/60 border-white/5 opacity-75'
                         : 'bg-black/40 hover:bg-navy/50 border-white/10 hover:border-cyan-ion/60'
                     }`}
                   >
                     <div className="flex justify-center">
-                      <ChemicalCardView card={card} size="sm" />
+                      <ChemicalCardView card={card} size="xs" />
                     </div>
 
                     <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono px-0.5">
@@ -1634,6 +1701,37 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
           </div>
         </div>
       )}
+      {/* Floating Hover Card Inspector Popup */}
+      {hoverInspectCard && !isDetailModalOpen && (
+        <div className="fixed bottom-5 right-5 z-50 w-72 rounded-2xl bg-slate-950/95 border border-cyan-400/60 shadow-2xl p-3.5 pointer-events-none animate-fadeIn space-y-1.5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-black text-cyan-200 truncate">{hoverInspectCard.name}</div>
+              <div className="text-[10px] font-mono text-slate-400">
+                {hoverInspectCard.chemicalFormula || hoverInspectCard.cardType}
+                {hoverInspectCard.atomicNumber ? ` • Z=${hoverInspectCard.atomicNumber}` : ''}
+              </div>
+            </div>
+            <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono text-[10px] font-bold shrink-0">
+              M:{hoverInspectCard.manaCost}
+            </span>
+          </div>
+          {hoverInspectCard.atk !== undefined && (
+            <div className="flex gap-2 font-mono text-[11px] font-bold">
+              <span className="text-rose-300">ATK {hoverInspectCard.atk}</span>
+              <span className="text-sky-300">DEF {hoverInspectCard.def ?? 0}</span>
+              {hoverInspectCard.level && <span className="text-amber-300">★{hoverInspectCard.level}</span>}
+            </div>
+          )}
+          <p className="text-[11px] text-slate-200 line-clamp-3 leading-snug">{hoverInspectCard.effectText}</p>
+          {hoverInspectCard.relatedEquation && (
+            <div className="px-2 py-1 rounded bg-emerald-950/70 border border-emerald-500/40 font-mono text-[10px] text-emerald-300 truncate">
+              ⚗️ {hoverInspectCard.relatedEquation}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 3D Holographic Card Detail & Quantum Inspection Modal */}
       <CardDetailModal
         card={selectedInspectCard}
