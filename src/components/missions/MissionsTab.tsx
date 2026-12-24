@@ -91,13 +91,13 @@ export const MissionsTab: React.FC<MissionsTabProps> = ({
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/20 border border-purple-400/40 text-purple-300 text-xs font-mono font-bold mb-2">
-              <Award className="w-3.5 h-3.5" /> HỆ THỐNG NHIỆM VỤ & PHÚC LỢI HỌC TẬP TOÀN DIỆN
+              <Award className="w-3.5 h-3.5" /> NHIỆM VỤ &amp; THƯỞNG
             </div>
             <h1 className="font-serif font-black text-2xl sm:text-3xl text-transparent bg-clip-text bg-gradient-to-r from-white via-purple-100 to-cyan-300">
-              NHIỆM VỤ CHIẾN THUẬT & HÓA HỌC
+              NHIỆM VỤ HÀNG NGÀY
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 max-w-2xl mt-1">
-              Thực hiện các phản ứng hóa học, tích lũy chiến thắng và thu thập thẻ bài để nhận thưởng Mảnh Nguyên Tố (Shards), Túi Bài và Điểm Tri Thức.
+              Hoàn thành mục tiêu nhận Shards, Gói Bài &amp; Tokens.
             </p>
           </div>
 

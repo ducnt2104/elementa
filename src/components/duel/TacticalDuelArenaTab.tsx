@@ -1265,19 +1265,19 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                 ? 'bg-amber-950/80 text-amber-300 border-amber-500/50 animate-pulse'
                 : 'bg-indigo-950/80 text-indigo-300 border-indigo-500/40 animate-pulse'
             }`}
-            title={`Trạng thái kích hoạt hiệu ứng nhanh: ${engine.fastEffectTimingBox}`}
+            title="Trạng thái kích hoạt hiệu ứng nhanh"
           >
             <Zap className="w-3 h-3 text-amber-400" />
             <span>
               {engine.fastEffectTimingBox === 'BOX_A_OPEN_GAME_STATE'
-                ? 'Box A: Open State'
+                ? 'Trạng Thái Mở'
                 : engine.fastEffectTimingBox === 'BOX_C_TURN_PLAYER_FAST'
-                ? 'Box C: Player Fast'
+                ? 'Ưu Tiên Nhanh'
                 : engine.fastEffectTimingBox === 'BOX_D_OPPONENT_FAST'
-                ? 'Box D: AI Fast'
+                ? 'Địch Phản Ứng'
                 : engine.fastEffectTimingBox === 'BOX_E_CHAIN_RESOLUTION'
-                ? 'Box E: Chuỗi LIFO'
-                : 'Box B: Trigger'}
+                ? 'Chuỗi LIFO'
+                : 'Tự Kích Hoạt'}
             </span>
           </div>
         )}
@@ -1412,10 +1412,10 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                   setShowReactionModal(true);
                 }}
                 className="px-2.5 py-1.5 rounded-lg border border-teal-400/50 bg-gradient-to-r from-teal-950/70 to-cyan-950/70 hover:from-teal-900/80 hover:to-cyan-900/80 text-teal-200 hover:text-white text-xs font-mono font-bold flex items-center gap-1.5 transition-all shadow-md hover:scale-105 active:scale-95"
-                title="Kích hoạt Phản ứng Hóa học trực tiếp giữa các nguyên tố trên sân và bài trên tay theo động học DCSM"
+                title="Kích hoạt phản ứng hóa học giữa các thẻ trên sân và trên tay"
               >
                 <FlaskConical className="w-3.5 h-3.5 text-teal-400 animate-pulse" />
-                <span>Phản Ứng (DCSM)</span>
+                <span>Phản Ứng</span>
               </button>
             )}
 
@@ -1611,9 +1611,9 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
             </div>
           ) : (
             <div className="text-[11px] font-mono text-slate-300">
-              {engine.fastEffectTimingBox === 'BOX_C_TURN_PLAYER_FAST' && 'Box C: Bạn có thể kích hoạt thẻ Phép Nhanh hoặc Cạm Bẫy (Tốc độ SS2/SS3) trước khi đối thủ hành động.'}
-              {engine.fastEffectTimingBox === 'BOX_D_OPPONENT_FAST' && 'Box D: Lượt ưu tiên chuyển sang Đối Thủ để kích hoạt Fast Effect.'}
-              {engine.fastEffectTimingBox === 'BOX_B_ACTION_TRIGGER_CHECK' && 'Box B: Đang kiểm tra các hiệu ứng tự kích hoạt (Trigger Effects) sau hành động vừa xảy ra.'}
+              {engine.fastEffectTimingBox === 'BOX_C_TURN_PLAYER_FAST' && 'Có thể kích hoạt Phép Nhanh hoặc Bẫy (SS2/SS3).'}
+              {engine.fastEffectTimingBox === 'BOX_D_OPPONENT_FAST' && 'Đối thủ đang kiểm tra hiệu ứng phản công.'}
+              {engine.fastEffectTimingBox === 'BOX_B_ACTION_TRIGGER_CHECK' && 'Đang kiểm tra hiệu ứng tự kích hoạt.'}
             </div>
           )}
 
@@ -1922,10 +1922,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-black text-amber-300 uppercase tracking-wider font-mono flex items-center gap-1">
                         <Sword className="w-3.5 h-3.5" />
-                        QUY TẮC ĐÁNH LẠI (BATTLE REPLAY)
-                      </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/30 text-amber-200 border border-amber-400/50 font-mono">
-                        Rulebook v10 tr. 40
+                        CHỌN LẠI MỤC TIÊU (REPLAY)
                       </span>
                     </div>
                     <p className="text-[11px] text-amber-100/90 leading-tight mt-0.5">
@@ -2042,7 +2039,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                           handleChangePosition(0, true);
                         }}
                         className="px-1.5 py-0.5 mt-1 rounded bg-slate-800 hover:bg-slate-700 text-[9px] font-mono text-slate-300 border border-white/10"
-                        title="Đổi tư thế quái thú trong EMZ (Rulebook v10 tr. 24)"
+                        title="Đổi tư thế quái thú"
                       >
                         {playerState.extraMonsterZone.position === 'FACE_UP_ATTACK' ? '🛡️ Thủ' : '⚔️ Công'}
                       </button>
@@ -2143,7 +2140,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                           }
                         }}
                         className="px-1.5 py-0.2 text-[9px] rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold animate-pulse"
-                        title="Lật ngửa kích hoạt Thẻ Địa Bàn (Rulebook v10 tr. 28)"
+                        title="Lật ngửa kích hoạt Thẻ Môi Trường"
                       >
                         ⚡ Lật Kích Hoạt
                       </button>
@@ -2253,10 +2250,10 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                             }`}
                             title={
                               slot.position === 'FACE_DOWN_DEFENSE'
-                                ? 'Triệu Hồi Lật sang tư thế Tấn Công Ngửa Mặt (Rulebook v10 tr. 25)'
+                                ? 'Triệu Hồi Lật sang Thế Công'
                                 : slot.position === 'FACE_UP_ATTACK'
-                                ? 'Chuyển sang tư thế Phòng Thủ Ngửa Mặt (Rulebook v10 tr. 24)'
-                                : 'Chuyển sang tư thế Tấn Công Ngửa Mặt (Rulebook v10 tr. 24)'
+                                ? 'Chuyển sang Thế Thủ'
+                                : 'Chuyển sang Thế Công'
                             }
                           >
                             {slot.position === 'FACE_DOWN_DEFENSE' ? '⚡ Lật Mặt' : slot.position === 'FACE_UP_ATTACK' ? '🛡️ Thủ' : '⚔️ Công'}
@@ -2342,7 +2339,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                             {((slot.card.def.cardType === 'TRAP' || slot.card.def.spellTrapSubtype === 'QUICK_PLAY_SPELL') && slot.turnSet >= turn) ? (
                               <span
                                 className="px-1.5 py-0.5 rounded bg-slate-900/90 border border-slate-700 text-slate-400 font-mono text-[8px] font-bold tracking-tight text-center shadow-sm"
-                                title="Không thể kích hoạt trong lượt vừa Úp (Rulebook v10 tr. 29)"
+                                title="Không thể kích hoạt trong lượt vừa Úp"
                               >
                                 ⏳ Úp Lượt Này
                               </span>
@@ -3248,9 +3245,9 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
               "{activeQuip.quoteEN}"
             </p>
 
-            {/* Scientific Context GDPT 2018 / IUPAC */}
+            {/* Scientific Context */}
             <div className="rounded-lg bg-amber-950/40 border border-amber-500/30 p-2 text-[10.5px] text-amber-200/90 leading-tight">
-              <span className="font-bold text-amber-300 font-mono block mb-0.5">💡 Luận Cứ GDPT 2018 &amp; IUPAC:</span>
+              <span className="font-bold text-amber-300 font-mono block mb-0.5">💡 Bản Chất Hóa Học:</span>
               {activeQuip.scientificContextVI}
             </div>
           </div>
@@ -3570,7 +3567,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                             key={`${c.uid}_${i}`}
                             onClick={() => {
                               if (isOpponentFaceDown) {
-                                setActionFeedback('Không thể xem thông tin thẻ bị trục xuất úp mặt của đối thủ (Rulebook v10 tr. 55)!');
+                                setActionFeedback('Không thể xem thẻ bị trục xuất úp mặt của đối thủ!');
                                 return;
                               }
                               setGraveModal(prev => prev ? { ...prev, selectedCard: c, showScientificBohr: false } : null);
@@ -3590,7 +3587,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                             </span>
                             {isOpponentFaceDown ? (
                               <span className="text-[8px] font-mono text-purple-400 font-bold px-1 py-0.2 rounded bg-purple-950 border border-purple-800">
-                                🔒 BẢO MẬT (R.55)
+                                🔒 ÚP MẶT
                               </span>
                             ) : (
                               <div className="flex items-center gap-1 text-[9px] font-mono text-slate-400">
@@ -3648,10 +3645,10 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                     {selected.isFaceDown && (
                       <div className="p-2 rounded bg-amber-950/70 border border-amber-500/50 text-[10px] text-amber-200 font-mono flex flex-col gap-0.5">
                         <span className="font-bold text-amber-300 flex items-center gap-1">
-                          🔒 QUY TẮC TRỤC XUẤT ÚP MẶT (RULEBOOK V10 TR. 55)
+                          🔒 TRỤC XUẤT ÚP MẶT
                         </span>
                         <span>
-                          Thẻ này bị trục xuất Úp Mặt: được coi như không có tên, hệ, cấp hay thuộc tính công khai. Không thể kích hoạt hiệu ứng hay chọn làm mục tiêu theo thuộc tính.
+                          Thẻ trục xuất úp mặt không lộ thông tin và không thể chọn làm mục tiêu hiệu ứng.
                         </span>
                       </div>
                     )}
@@ -4022,7 +4019,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                     <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-900/60 text-cyan-300">Chuẩn TCG</span>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-tight">
-                    Chuẩn thi đấu Master Rule 2020 / Rulebook v10 tr. 4. Phù hợp các trận chiến toàn diện, chuỗi phản ứng sâu.
+                    Đấu tiêu chuẩn 5+5+1, chuỗi phản ứng đầy đủ.
                   </p>
                 </button>
 
@@ -4040,7 +4037,7 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                     <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-amber-900/60 text-amber-300">Speed Duel</span>
                   </div>
                   <p className="text-[11px] text-slate-400 leading-tight">
-                    Đấu tốc độ nhanh gọn cho tiết học 45 phút, ôn tập nhanh hoặc thực hành chuỗi phản ứng cấp tốc.
+                    Đấu nhanh tốc độ cao, kết thúc gọn.
                   </p>
                 </button>
               </div>
@@ -4180,10 +4177,10 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                 </div>
                 <div>
                   <h3 className="font-serif font-black text-base text-transparent bg-clip-text bg-gradient-to-r from-purple-300 via-pink-300 to-cyan-300">
-                    CHIẾT TÁCH & TÌM KIẾM BỘ BÀI (SEARCH DECK)
+                    TÌM THẺ TRONG BỘ BÀI
                   </h3>
                   <div className="text-[11px] font-mono text-purple-400/80">
-                    Yu-Gi-Oh! Rulebook v10 tr. 33 & Phương pháp Tách chất Chọn lọc IUPAC
+                    Chọn thẻ mục tiêu • Tự động xáo bài sau khi lấy
                   </div>
                 </div>
               </div>
@@ -4408,10 +4405,10 @@ export const TacticalDuelArenaTab: React.FC<TacticalDuelArenaTabProps> = ({
                   <Trophy className="w-9 h-9 animate-bounce" />
                 </div>
                 <h2 className="font-serif font-black text-2xl sm:text-3xl text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-200 to-emerald-400 tracking-wider">
-                  CHIẾN THẮNG QUANH LIỆT! (VICTORY)
+                  CHIẾN THẮNG!
                 </h2>
                 <p className="text-slate-300 text-xs sm:text-sm max-w-lg leading-relaxed">
-                  Bạn đã làm chủ định luật tuần hoàn, liên kết hóa học và chuỗi phản ứng DCSM để hạ gục <strong className="text-cyan-300">{opponentState.name}</strong> ở Lượt {turn}!
+                  Hạ gục <strong className="text-cyan-300">{opponentState.name}</strong> tại Lượt {turn}!
                 </p>
                 <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-amber-950/70 border border-amber-500/40 text-amber-300 font-mono text-xs shadow-sm mt-1">
                   <Sparkles className="w-3.5 h-3.5" />

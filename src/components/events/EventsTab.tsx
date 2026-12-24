@@ -93,17 +93,19 @@ export const EventsTab: React.FC<EventsTabProps> = ({
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent pointer-events-none" />
         
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40 tracking-wider uppercase">
               <Flame className="w-3.5 h-3.5 text-amber-400" />
-              Sự Kiện Đặc Biệt Toàn Máy Chủ
+              Sự Kiện Giới Hạn
             </div>
-            <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight text-white bg-clip-text text-transparent bg-gradient-to-r from-amber-200 via-orange-300 to-rose-300">
-              TRUNG TÂM SỰ KIỆN & MÙA GIẢI
+            <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-white bg-clip-text text-transparent bg-gradient-to-r from-amber-200 via-orange-300 to-rose-300">
+              SỰ KIỆN &amp; MÙA GIẢI
             </h1>
-            <p className="text-slate-300 max-w-2xl text-sm md:text-base leading-relaxed">
-              Hoàn thành các chiến dịch học thuật và thử thách đấu trường giới hạn thời gian để sở hữu thẻ quái thú hiếm, rương Thạch Năng Lượng và huy hiệu danh giá.
-            </p>
+            <div className="flex flex-wrap gap-2 text-xs font-mono text-slate-300">
+              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-amber-500/30 text-amber-200">Thẻ Foil Hiếm</span>
+              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-cyan-500/30 text-cyan-200">+Shards &amp; Tokens</span>
+              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-emerald-500/30 text-emerald-200">Điểm Danh 7 Ngày</span>
+            </div>
           </div>
 
           {/* Daily Login Card Banner */}
@@ -151,12 +153,9 @@ export const EventsTab: React.FC<EventsTabProps> = ({
           <div className="flex items-center gap-2">
             <Award className="w-6 h-6 text-amber-400" />
             <h2 className="text-xl md:text-2xl font-bold text-slate-100">
-              Chiến Dịch Đang Diễn Ra ({evaluatedEvents.length})
+              Đang Diễn Ra ({evaluatedEvents.length})
             </h2>
           </div>
-          <span className="text-xs text-slate-400 flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-amber-400" /> Cập nhật thời gian thực
-          </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">

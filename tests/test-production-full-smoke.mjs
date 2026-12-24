@@ -2,6 +2,7 @@
 // End-to-end production smoke test verifying HTTP, API, SQLite, and Web Assets
 
 import assert from 'node:assert';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { spawn, execSync } from 'node:child_process';
@@ -73,13 +74,23 @@ async function run() {
     assert.ok(root.headers['content-type'].includes('text/html'));
     console.log('   ✓ Web Client SPA HTML served with 200 OK');
 
-    // 3. Static CSS Bundle
+    // 3. Static CSS Bundle (dynamically discovered from index.html or dist/assets)
     console.log('3. [SMOKE] Testing Static Assets Serving ...');
-    const css = await request({ path: '/assets/index-DmaIww3U.css', method: 'GET' });
+    const cssMatch = root.body.match(/href=["'](\.?\/assets\/[^"']+\.css)["']/i);
+    let cssPath = cssMatch ? cssMatch[1].replace(/^\./, '') : null;
+    if (!cssPath) {
+      const assetsDir = path.join(rootDir, 'dist', 'assets');
+      const cssFile = fs.existsSync(assetsDir)
+        ? fs.readdirSync(assetsDir).find((f) => f.endsWith('.css'))
+        : null;
+      if (cssFile) cssPath = `/assets/${cssFile}`;
+    }
+    assert.ok(cssPath, 'Discovered built CSS asset path from index.html or dist/assets');
+    const css = await request({ path: cssPath, method: 'GET' });
     assert.strictEqual(css.statusCode, 200);
     assert.ok(css.headers['content-type'].includes('text/css'));
     assert.ok(css.headers['cache-control'].includes('immutable'));
-    console.log('   ✓ Immutable Asset served with Cache-Control headers');
+    console.log(`   ✓ Immutable Asset (${cssPath}) served with Cache-Control headers`);
 
     // 4. Card Catalog Query
     console.log('4. [SMOKE] Testing GET /api/cards?page=1&limit=5 ...');

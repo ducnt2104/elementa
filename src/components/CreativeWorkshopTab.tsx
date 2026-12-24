@@ -328,13 +328,13 @@ export const CreativeWorkshopTab: React.FC<CreativeWorkshopTabProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-navy/80 p-5 rounded-2xl border border-navy-light/60 backdrop-blur shadow-xl">
         <div>
           <h2 className="font-serif text-2xl font-bold text-ivory flex items-center gap-2">
-            <span>Xưởng Sáng Tạo & Phòng Thí Nghiệm Phản Ứng</span>
+            <span>Xưởng Sáng Tạo</span>
             <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-cyan-ion/20 text-cyan-ion border border-cyan-ion/40 font-bold">
-              3 Lớp Kiểm Duyệt AI
+              Kiểm Duyệt AI
             </span>
           </h2>
           <p className="text-xs text-ivory-muted mt-1">
-            Thiết kế kỹ năng và thẻ bài mới, làm thí nghiệm phản ứng hóa học ảo, đối chiếu với cơ sở dữ liệu IUPAC.
+            Vẽ biểu tượng • Tạo thẻ kỹ năng • Thí nghiệm phản ứng
           </p>
         </div>
 
@@ -394,7 +394,7 @@ export const CreativeWorkshopTab: React.FC<CreativeWorkshopTabProps> = ({
           <div className="bg-navy/70 rounded-2xl border border-navy-light/60 p-5 space-y-4">
             <h3 className="font-serif text-sm font-bold text-copper uppercase tracking-wider flex items-center gap-2">
               <Palette className="w-4 h-4 text-copper" />
-              <span>1. Vẽ Biểu Tượng & Khởi Tạo Cơ Chế Kỹ Năng</span>
+              <span>1. Thiết Kế Kỹ Năng</span>
             </h3>
 
             {/* Canvas & Color Picker */}
@@ -539,86 +539,83 @@ export const CreativeWorkshopTab: React.FC<CreativeWorkshopTabProps> = ({
               className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-ion via-navy-light to-copper text-obsidian font-black text-xs uppercase tracking-wider shadow-lg shadow-cyan-ion/20 hover:scale-102 active:scale-98 disabled:opacity-40 transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              <span>{isEvaluating ? 'Đang thẩm định qua 3 lớp AI...' : 'THẨM ĐỊNH KHOA HỌC (3-LỚP AI + RAG)'}</span>
+              <span>{isEvaluating ? 'Đang kiểm duyệt...' : 'KIỂM DUYỆT & CÂN BẰNG KỸ NĂNG'}</span>
             </button>
           </div>
 
-          {/* Right Column: 3-Layer AI Guardrails Output Inspector */}
+          {/* Right Column: AI Output Inspector */}
           <div className="bg-navy/70 rounded-2xl border border-navy-light/60 p-5 space-y-4">
             <h3 className="font-serif text-sm font-bold text-cyan-ion uppercase tracking-wider flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-cyan-ion" />
-              <span>2. Quy Trình Thẩm Định & Khóa Trần Chỉ Số</span>
+              <span>2. Kết Quả Kiểm Duyệt</span>
             </h3>
 
             {!evaluationResult ? (
               <div className="h-full min-h-[300px] rounded-xl border border-dashed border-navy-light/50 bg-obsidian/40 flex flex-col items-center justify-center p-6 text-center text-ivory-muted space-y-2">
                 <Cpu className="w-10 h-10 text-navy-light" />
-                <p className="text-xs font-mono">Chưa gửi yêu cầu thẩm định.</p>
+                <p className="text-xs font-mono">Chưa có kết quả</p>
                 <p className="text-[11px] max-w-xs">
-                  Hãy viết mô tả kỹ năng bên trái hoặc dùng con dấu nhanh, sau đó nhấn nút thẩm định để quan sát hệ thống phòng thủ 3 lớp hoạt động.
+                  Nhập tên và mô tả phản ứng bên trái rồi bấm Kiểm Duyệt.
                 </p>
               </div>
             ) : (
               <div className="space-y-4 animate-fadeIn">
-                {/* Layer 1: Context Isolation */}
+                {/* Layer 1: Safety */}
                 <div className="p-3.5 rounded-xl bg-obsidian border border-navy-light/60 space-y-1 text-xs">
                   <div className="flex items-center justify-between font-mono">
-                    <span className="font-bold text-ivory">LỚP 1: CÁCH LY NGỮ CẢNH & AN TOÀN HỌC ĐƯỜNG</span>
+                    <span className="font-bold text-ivory">1. AN TOÀN NỘI DUNG</span>
                     <span className="text-lime-mineral font-semibold">ĐẠT CHUẨN</span>
                   </div>
-                  <p className="text-[11px] text-ivory-muted font-mono bg-navy/60 p-2 rounded">
-                    &lt;student_submission&gt;{description}&lt;/student_submission&gt;
+                  <p className="text-[11px] text-ivory-muted bg-navy/60 p-2 rounded">
+                    {description}
                   </p>
-                  <span className="text-[10px] text-ivory-muted/70 block">
-                    Đã khóa cứng System Prompt chống mọi nguy cơ Jailbreak / Thao túng câu lệnh.
-                  </span>
                 </div>
 
-                {/* Layer 2: RAG Ground-Truth Verification */}
+                {/* Layer 2: Chemistry Accuracy */}
                 <div className="p-3.5 rounded-xl bg-obsidian border border-navy-light/60 space-y-1 text-xs">
                   <div className="flex items-center justify-between font-mono">
-                    <span className="font-bold text-ivory">LỚP 2: ĐỐI CHIẾU DỮ LIỆU CHUẨN IUPAC (RAG)</span>
+                    <span className="font-bold text-ivory">2. ĐỘ CHÍNH XÁC HÓA HỌC</span>
                     <span className={evaluationResult.isScientificallyValid ? 'text-lime-mineral font-bold' : 'text-coral-reaction font-bold'}>
-                      {evaluationResult.isScientificallyValid ? 'HỢP LỆ KHOA HỌC' : 'TỪ CHỐI (SAI BẢN CHẤT)'}
+                      {evaluationResult.isScientificallyValid ? 'HỢP LỆ' : 'CẦN CHỈNH SỬA'}
                     </span>
                   </div>
                   <div className="flex items-center gap-3 pt-1">
                     <div className="text-center font-mono bg-navy p-2 rounded border border-navy-light/40">
-                      <span className="text-[10px] text-ivory-muted block">Độ Chính Xác</span>
+                      <span className="text-[10px] text-ivory-muted block">Điểm Hóa Học</span>
                       <span className={`text-lg font-bold ${evaluationResult.accuracyScore >= 75 ? 'text-lime-mineral' : 'text-coral-reaction'}`}>
                         {evaluationResult.accuracyScore}/100
                       </span>
                     </div>
                     <div className="flex-1 text-[11px] text-ivory leading-relaxed font-sans bg-navy/40 p-2 rounded">
-                      <strong>Nhận xét sư phạm: </strong>
+                      <strong>Nhận xét: </strong>
                       {evaluationResult.pedagogicalFeedbackVi}
                     </div>
                   </div>
                 </div>
 
-                {/* Layer 3: Hard-Capped JSON Schema */}
+                {/* Layer 3: Balanced Combat Stats */}
                 <div className="p-3.5 rounded-xl bg-obsidian border border-navy-light/60 space-y-2 text-xs">
                   <div className="flex items-center justify-between font-mono">
-                    <span className="font-bold text-ivory">LỚP 3: ÉP KIỂU JSON & KẸP TRẦN CHỈ SỐ</span>
-                    <span className="text-cyan-ion font-mono">HARD-CAP ENFORCED</span>
+                    <span className="font-bold text-ivory">3. CHỈ SỐ CÂN BẰNG</span>
+                    <span className="text-cyan-ion font-mono">HỢP LỆ</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono">
                     <div className="p-2 rounded bg-navy/60 border border-navy-light/40">
-                      <span className="text-[10px] text-ivory-muted block">Mô Thức Hiệu Ứng:</span>
+                      <span className="text-[10px] text-ivory-muted block">Loại Hiệu Ứng:</span>
                       <span className="text-cyan-ion font-bold">{evaluationResult.effectArchetype}</span>
                     </div>
                     <div className="p-2 rounded bg-navy/60 border border-navy-light/40">
                       <span className="text-[10px] text-ivory-muted block">Sát Thương (≤ 120):</span>
-                      <span className="text-copper font-bold">{evaluationResult.basePower} Điểm</span>
+                      <span className="text-copper font-bold">{evaluationResult.basePower}</span>
                     </div>
                     <div className="p-2 rounded bg-navy/60 border border-navy-light/40">
                       <span className="text-[10px] text-ivory-muted block">Hồi Chiêu (≥ 8s):</span>
-                      <span className="text-ivory font-bold">{evaluationResult.cooldownSeconds} Giây</span>
+                      <span className="text-ivory font-bold">{evaluationResult.cooldownSeconds}s</span>
                     </div>
                     <div className="p-2 rounded bg-navy/60 border border-navy-light/40">
-                      <span className="text-[10px] text-ivory-muted block">Tham Chiếu:</span>
-                      <span className="text-lime-mineral text-[10px] truncate block">IUPAC CIAAW</span>
+                      <span className="text-[10px] text-ivory-muted block">Trạng Thái:</span>
+                      <span className="text-lime-mineral text-[10px] truncate block">Sẵn sàng</span>
                     </div>
                   </div>
 

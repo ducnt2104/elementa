@@ -1,0 +1,38 @@
+# Build outputs & dependencies
+node_modules/
+target/
+dist/
+build/
+coverage/
+
+# Git & CI metadata
+.git/
+.github/
+
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+serviceAccountKey.json
+
+# Local databases & logs
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+*.log
+
+# Tests, legacy Express dev server & docs
+tests/
+server/
+run-all-tests.mjs
+SESSION_STATE.md
+TEST_EVIDENCE.md
+
+# Editor & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

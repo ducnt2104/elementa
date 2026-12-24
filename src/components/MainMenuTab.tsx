@@ -91,7 +91,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-ion/10 border border-cyan-ion/30 text-cyan-ion text-xs font-mono">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>HỆ SINH THÁI CHIẾN THUẬT HÓA HỌC TCG & MOBA — CHUẨN GDPT 2018</span>
+              <span>CHIẾN THUẬT HÓA HỌC</span>
             </div>
 
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-mono">
@@ -102,7 +102,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
             {isGoldenHour && (
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-mono font-bold animate-pulse">
                 <Clock className="w-3.5 h-3.5 text-amber-400" />
-                <span>KHUNG GIỜ VÀNG (X2 XP & TOKEN)</span>
+                <span>KHUNG GIỜ VÀNG • X2 XP &amp; TOKEN</span>
               </div>
             )}
           </div>
@@ -114,11 +114,17 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
             </span>
           </h1>
 
-          <p className="text-sm sm:text-base text-ivory-muted leading-relaxed">
-            Học tập và làm chủ hóa học thông qua chiến thuật đỉnh cao. Mỗi nguyên tố sở hữu chỉ số chuẩn hóa từ dữ liệu{' '}
-            <strong className="text-cyan-ion font-mono">IUPAC</strong> (độ âm điện χ, năng lượng ion hóa I₁), và{' '}
-            <strong className="text-copper">phương trình phản ứng kèm điều kiện môi trường thật</strong> chính là chuỗi Combo tối thượng trong kho dữ liệu hơn {totalCardsCount} lá bài!
-          </p>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <span className="px-2.5 py-1 rounded-lg bg-obsidian/70 border border-cyan-ion/30 text-cyan-ion font-bold">
+              118 Nguyên Tố
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-obsidian/70 border border-amber-500/30 text-amber-300 font-bold">
+              {totalCardsCount} Thẻ Bài
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-obsidian/70 border border-copper/30 text-copper-light font-bold">
+              Combo Phản Ứng Thật
+            </span>
+          </div>
 
           {/* Two Distinct Core Pillars */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-3">
@@ -139,22 +145,22 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                     <Sword className="w-7 h-7" />
                   </div>
                   <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
-                    SẢNH THẺ BÀI (10 CHỨC NĂNG)
+                    TCG • 8000 LP
                   </span>
                 </div>
                 <h2 className="font-serif font-black text-xl text-ivory mt-4 group-hover:text-amber-300 transition-colors">
                   ELEMENTA TCG — ĐẤU TRƯỜNG THẺ BÀI
                 </h2>
-                <p className="text-xs text-ivory-muted mt-2 leading-relaxed">
-                  Sưu tập thẻ, xây dựng bộ bài, chiến đấu theo lượt Yu-Gi-Oh! 8000 LP, trải nghiệm chiến dịch 5 ải Boss và chinh phục thứ hạng.
+                <p className="text-xs text-ivory-muted mt-1.5">
+                  Đấu lượt 5+5+1 • 5 Ải Boss • Leo Hạng PvP
                 </p>
 
                 <div className="flex flex-wrap items-center gap-2 mt-4 text-[11px] font-mono">
                   <span className="px-2.5 py-1 rounded-lg bg-obsidian/70 text-cyan-300 border border-white/5">
-                    Kho bài: {ownedCount} lá ({totalCardsCount} Catalog)
+                    Sở hữu: {ownedCount} lá
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-obsidian/70 text-emerald-300 border border-white/5">
-                    Bot Rank: {tcgBotRank.tier} {tcgBotRank.division}
+                    Rank: {tcgBotRank.tier} {tcgBotRank.division}
                   </span>
                 </div>
               </div>
@@ -181,22 +187,22 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                     <Flame className="w-7 h-7" />
                   </div>
                   <span className="text-xs font-mono px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/30">
-                    ĐẤU TRƯỜNG 60 FPS (8 CHỨC NĂNG)
+                    MOBA • 3v3 / 5v5
                   </span>
                 </div>
                 <h2 className="font-serif font-black text-xl text-ivory mt-4 group-hover:text-cyan-300 transition-colors">
                   ELEMENTA MOBA — ĐẤU TRƯỜNG NGUYÊN TỐ
                 </h2>
-                <p className="text-xs text-ivory-muted mt-2 leading-relaxed">
-                  Mở khóa nguyên tố, lựa chọn nhân vật, chiến đấu thời gian thực 60 FPS trên Thung Lũng Liên Kết, phối hợp kỹ năng và leo hạng.
+                <p className="text-xs text-ivory-muted mt-1.5">
+                  Thời gian thực • Thung Lũng Liên Kết • Phối hợp nguyên tố
                 </p>
 
                 <div className="flex flex-wrap items-center gap-2 mt-4 text-[11px] font-mono">
                   <span className="px-2.5 py-1 rounded-lg bg-obsidian/70 text-cyan-300 border border-white/5">
-                    Đội hình: {unlockedHeroes.length}/12 Tướng mở khóa
+                    Tướng: {unlockedHeroes.length}/12
                   </span>
                   <span className="px-2.5 py-1 rounded-lg bg-obsidian/70 text-amber-300 border border-white/5">
-                    MOBA Rank: {mobaBotRank.tier} {mobaBotRank.division}
+                    Rank: {mobaBotRank.tier} {mobaBotRank.division}
                   </span>
                 </div>
               </div>
@@ -218,11 +224,11 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           <div className="flex items-center gap-2">
             <Award className="w-5 h-5 text-emerald-400" />
             <h2 className="font-serif font-black text-lg text-ivory tracking-wide">
-              NHIỆM VỤ & TIẾN TRÌNH HỌC TẬP
+              NHIỆM VỤ &amp; XẾP HẠNG
             </h2>
           </div>
           <span className="text-xs font-mono text-ivory-muted">
-            10-15 Phút Ôn Tập Mỗi Ngày • Chuẩn GDPT 2018
+            Thưởng Ngày &amp; Mùa Giải
           </span>
         </div>
 
@@ -247,11 +253,11 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           <div className="flex items-center gap-2">
             <Layers className="w-5 h-5 text-cyan-ion" />
             <h2 className="font-serif font-black text-lg text-ivory tracking-wide">
-              KHO THẺ BÀI & XÂY DỰNG BỘ BÀI
+              KHO THẺ &amp; BỘ BÀI
             </h2>
           </div>
           <span className="text-xs font-mono text-cyan-ion font-bold">
-            Tổng cộng: {totalCardsCount} lá bài hợp lệ
+            {totalCardsCount} thẻ
           </span>
         </div>
 
@@ -259,7 +265,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           {/* Card Catalog Quick Access */}
           <div
             onClick={() => handleAction('COLLECTION')}
-            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy p-5 cursor-pointer transition-all hover:border-cyan-ion/50 hover:shadow-xl hover:shadow-cyan-ion/10 flex flex-col justify-between"
+            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy cursor-pointer transition-all hover:border-cyan-ion/50 hover:shadow-xl hover:shadow-cyan-ion/10 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between">
@@ -271,10 +277,10 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                 </span>
               </div>
               <h3 className="font-serif font-bold text-base text-ivory mt-3">
-                Tra Cứu Kho Thẻ Toàn Diện
+                Kho Thẻ Bài
               </h3>
-              <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                Khám phá kho thẻ phân bổ khoa học: Quái thú nguyên tố, hợp chất, xúc tác, môi trường và bẫy phản ứng.
+              <p className="text-xs text-ivory-muted mt-1">
+                Nguyên tố • Hợp chất • Phép • Bẫy
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-cyan-300 font-semibold font-mono">
@@ -286,7 +292,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           {/* Deck Builder Quick Access */}
           <div
             onClick={() => handleAction('DECK')}
-            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy p-5 cursor-pointer transition-all hover:border-emerald-500/50 hover:shadow-xl hover:shadow-emerald-500/10 flex flex-col justify-between"
+            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy cursor-pointer transition-all hover:border-emerald-500/50 hover:shadow-xl hover:shadow-emerald-500/10 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between">
@@ -294,18 +300,18 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                   <Layers className="w-6 h-6" />
                 </div>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
-                  9 BỘ BÀI LƯU TRỮ
+                  9 Ô BỘ BÀI
                 </span>
               </div>
               <h3 className="font-serif font-bold text-base text-ivory mt-3">
-                Xây Dựng Bộ Bài Chiến Thuật
+                Xây Dựng Bộ Bài
               </h3>
-              <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                Tự do cấu hình Main Deck (40-60 lá) và Extra Deck (15 lá) tối ưu hóa tỷ lệ kích hoạt chuỗi phản ứng combo.
+              <p className="text-xs text-ivory-muted mt-1">
+                Main 40–60 • Extra 15 • Tối đa 3 bản
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-emerald-300 font-semibold font-mono">
-              <span>Chỉnh Sửa Bộ Bài</span>
+              <span>Chỉnh Sửa</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </div>
@@ -313,7 +319,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           {/* Booster Shop Quick Access */}
           <div
             onClick={() => handleAction('SHOP')}
-            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy p-5 cursor-pointer transition-all hover:border-fuchsia-500/50 hover:shadow-xl hover:shadow-fuchsia-500/10 flex flex-col justify-between"
+            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy cursor-pointer transition-all hover:border-fuchsia-500/50 hover:shadow-xl hover:shadow-fuchsia-500/10 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between">
@@ -321,18 +327,18 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                   <ShoppingBag className="w-6 h-6" />
                 </div>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-bold">
-                  TIẾP CẬN DỄ DÀNG
+                  GÓI THẺ
                 </span>
               </div>
               <h3 className="font-serif font-bold text-base text-ivory mt-3">
-                Cửa Hàng Gói Thẻ Tri Thức
+                Cửa Hàng Gói Thẻ
               </h3>
-              <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                Mở khóa các gói bài phân chia theo Khối Lớp (10, 11, 12) và Loại Hợp Chất hoàn toàn bằng điểm Knowledge Token.
+              <p className="text-xs text-ivory-muted mt-1">
+                Mở gói Token • Chế tác Shards
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-fuchsia-300 font-semibold font-mono">
-              <span>Ghé Cửa Hàng</span>
+              <span>Mở Cửa Hàng</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </div>
@@ -347,11 +353,11 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           <div className="flex items-center gap-2">
             <FlaskConical className="w-5 h-5 text-teal-400" />
             <h2 className="font-serif font-black text-lg text-ivory tracking-wide">
-              PHÒNG THÍ NGHIỆM TRI THỨC & TÀI NGUYÊN
+              PHÒNG LAB &amp; TÀI NGUYÊN
             </h2>
           </div>
           <span className="text-xs font-mono text-ivory-muted">
-            Bảng Tuần Hoàn • Xưởng Sáng Tạo AI • Cẩm Nang Toàn Tập
+            Tra Cứu Nhanh
           </span>
         </div>
 
@@ -359,7 +365,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           {/* Periodic Codex */}
           <div
             onClick={() => handleAction('CODEX')}
-            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy p-5 cursor-pointer transition-all hover:border-yellow-400/50 hover:shadow-xl hover:shadow-yellow-400/10 flex flex-col justify-between"
+            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy cursor-pointer transition-all hover:border-yellow-400/50 hover:shadow-xl hover:shadow-yellow-400/10 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between">
@@ -371,14 +377,14 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                 </span>
               </div>
               <h3 className="font-serif font-bold text-base text-ivory mt-3">
-                Bảng Tuần Hoàn Tương Tác
+                Bảng Tuần Hoàn
               </h3>
-              <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                Tra cứu đầy đủ 118 nguyên tố theo phân lớp nhóm, chu kỳ, độ âm điện χ, năng lượng ion hóa I₁ và cấu hình orbital electron.
+              <p className="text-xs text-ivory-muted mt-1">
+                Nhóm • Chu kỳ • Cấu hình e⁻ • Orbital
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-yellow-300 font-semibold font-mono">
-              <span>Mở Bảng Tuần Hoàn</span>
+              <span>Tra Cứu</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </div>
@@ -386,7 +392,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           {/* Creative Workshop AI */}
           <div
             onClick={() => handleAction('WORKSHOP')}
-            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy p-5 cursor-pointer transition-all hover:border-teal-400/50 hover:shadow-xl hover:shadow-teal-400/10 flex flex-col justify-between"
+            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy cursor-pointer transition-all hover:border-teal-400/50 hover:shadow-xl hover:shadow-teal-400/10 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between">
@@ -394,18 +400,18 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                   <Palette className="w-6 h-6" />
                 </div>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-teal-400/20 text-teal-300 font-bold">
-                  RAG + JSON GUARDRAILS
+                  XƯỞNG AI
                 </span>
               </div>
               <h3 className="font-serif font-bold text-base text-ivory mt-3">
-                Xưởng Sáng Tạo Kỹ Năng
+                Xưởng Sáng Tạo
               </h3>
-              <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                Học sinh tự thiết kế kỹ năng nguyên tố dựa trên dữ liệu hóa lý thật, được hội đồng AI 3 lớp thẩm định khoa học an toàn.
+              <p className="text-xs text-ivory-muted mt-1">
+                Thiết kế thẻ &amp; chiêu thức nguyên tố
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-teal-300 font-semibold font-mono">
-              <span>Vào Xưởng Sáng Tạo</span>
+              <span>Mở Xưởng</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </div>
@@ -416,7 +422,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
               sound.playUiClick();
               if (onOpenCompendium) onOpenCompendium();
             }}
-            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy p-5 cursor-pointer transition-all hover:border-amber-400/50 hover:shadow-xl hover:shadow-amber-400/10 flex flex-col justify-between"
+            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy cursor-pointer transition-all hover:border-amber-400/50 hover:shadow-xl hover:shadow-amber-400/10 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between">
@@ -424,18 +430,18 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                   <BookOpen className="w-6 h-6" />
                 </div>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 font-bold">
-                  CẨM NANG HỢP NHẤT
+                  CẨM NANG
                 </span>
               </div>
               <h3 className="font-serif font-bold text-base text-ivory mt-3">
-                Cẩm Nang Phản Ứng & VSEPR
+                Phản Ứng &amp; VSEPR
               </h3>
-              <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                Tra cứu 100+ phản ứng kinh điển, cấu trúc hình học phân tử 3D, máy tính dung dịch pH và tài liệu chuẩn GDPT 2018.
+              <p className="text-xs text-ivory-muted mt-1">
+                Phản ứng • Hình học 3D • Tính pH
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-amber-300 font-semibold font-mono">
-              <span>Tra Cứu Cẩm Nang</span>
+              <span>Mở Cẩm Nang</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </div>
@@ -443,7 +449,7 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
           {/* Campaign 5 Chapters */}
           <div
             onClick={() => handleAction('CAMPAIGN')}
-            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy p-5 cursor-pointer transition-all hover:border-rose-400/50 hover:shadow-xl hover:shadow-rose-400/10 flex flex-col justify-between"
+            className="p-5 rounded-xl border border-navy-light/60 bg-navy/60 hover:bg-navy cursor-pointer transition-all hover:border-rose-400/50 hover:shadow-xl hover:shadow-rose-400/10 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-start justify-between">
@@ -451,18 +457,18 @@ export const MainMenuTab: React.FC<MainMenuTabProps> = ({
                   <Compass className="w-6 h-6" />
                 </div>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-rose-400/20 text-rose-300 font-bold">
-                  5 ẢI BOSS CỐT TRUYỆN
+                  5 ẢI BOSS
                 </span>
               </div>
               <h3 className="font-serif font-bold text-base text-ivory mt-3">
-                Chiến Dịch 5 Vùng Cực Đoan
+                Chiến Dịch 5 Ải
               </h3>
-              <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                Vượt qua các thử thách môi trường: Mưa Axit, Núi Lửa Nhiệt Nhôm, Hầm Băng Cryo, Tháp Áp Suất 200 atm để nhận thẻ bài hiếm.
+              <p className="text-xs text-ivory-muted mt-1">
+                Mưa Axit • Núi Lửa • Hầm Băng • Thưởng thẻ hiếm
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-rose-300 font-semibold font-mono">
-              <span>Chinh Phục Ải Boss</span>
+              <span>Vào Chiến Dịch</span>
               <ArrowRight className="w-4 h-4" />
             </div>
           </div>

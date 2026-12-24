@@ -1,0 +1,40 @@
+[package]
+name = "elementa-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Authoritative Rust Axum + WebSocket + MongoDB/Memory backend & Admin Governance Server for ELEMENTA v4.0"
+
+[dependencies]
+elementa-core = { path = "../elementa-core" }
+axum = { version = "0.7", features = ["ws", "macros"] }
+tokio = { version = "1", features = ["full"] }
+futures-util = "0.3"
+tower = { version = "0.4", features = ["util"] }
+tower-http = { version = "0.5", features = ["fs", "cors", "compression-br", "compression-gzip", "set-header", "trace", "limit"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = "0.1"
+bson = { version = "2", features = ["chrono-0_4"] }
+mongodb = { version = "3.1", default-features = false, features = ["compat-3-0-0", "rustls-tls", "dns-resolver"] }
+argon2 = "0.5"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+subtle = "2.6"
+moka = { version = "0.12", features = ["future"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls-webpki-roots-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "aws_lc_rs"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+dotenvy = "0.15"
+rand = "0.8"
+url = "2"
+
+[dev-dependencies]
+tokio-tungstenite = "0.24"
+http-body-util = "0.1"

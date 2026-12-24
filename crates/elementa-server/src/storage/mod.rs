@@ -1,0 +1,255 @@
+pub mod memory;
+pub mod mongo;
+
+use crate::error::AppResult;
+use crate::models::{
+    AdminAuditLog, EconomyStats, EconomyTransaction, GiftcodeRecord, GlobalMail, InboxItemView,
+    PersonalMail, RewardBundle, ServerRuntimeConfig, UserRecord, UserRole,
+};
+use async_trait::async_trait;
+use chrono::{DateTime, Utc};
+use elementa_core::cards::card_by_id;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default)]
+pub struct UserListFilter {
+    pub search: Option<String>,
+    pub role: Option<UserRole>,
+    pub banned: Option<bool>,
+    pub page: u64,
+    pub limit: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct EconomyMutationRequest {
+    pub user_id: String,
+    pub idempotency_key: String,
+    pub kind: String,
+    pub delta_elc: i64,
+    pub delta_atm: i64,
+    pub delta_dust: i64,
+    pub add_cards: Vec<(String, u32)>,
+    pub remove_cards: Vec<(String, u32)>,
+    pub add_items: Vec<String>,
+    pub remove_items: Vec<String>,
+    pub set_pity_counter: Option<u32>,
+    pub add_xp: u64,
+    pub ref_id: Option<String>,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EconomyMutationResult {
+    pub user: UserRecord,
+    pub transaction: EconomyTransaction,
+    pub idempotent_replay: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MailClaimResult {
+    pub mail_id: String,
+    pub is_global: bool,
+    pub rewards_applied: RewardBundle,
+    pub user: UserRecord,
+    pub transaction: EconomyTransaction,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClaimAllResult {
+    pub claimed_count: usize,
+    pub claimed_mail_ids: Vec<String>,
+    pub total_rewards: RewardBundle,
+    pub user: UserRecord,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GiftcodeRedeemResult {
+    pub code: String,
+    pub title: String,
+    pub rewards_applied: RewardBundle,
+    pub user: UserRecord,
+    pub transaction: EconomyTransaction,
+}
+
+/// Apply cards/items/currencies from a `RewardBundle` onto an in-memory `UserRecord`.
+pub fn apply_rewards_to_user(user: &mut UserRecord, rewards: &RewardBundle) {
+    user.elc = user.elc.saturating_add(rewards.elc);
+    user.atm = user.atm.saturating_add(rewards.atm);
+    user.atom_dust = user.atom_dust.saturating_add(rewards.atom_dust);
+
+    for cid in &rewards.cards {
+        *user.owned_cards.entry(cid.clone()).or_insert(0) += 1;
+        user.unlock_hero_for_card(cid);
+        if let Some(card) = card_by_id(cid) {
+            if let Some(z) = card.atomic_number {
+                if !user.unlocked_elements.contains(&z) {
+                    user.unlocked_elements.push(z);
+                }
+            }
+        }
+    }
+    for item_id in &rewards.items {
+        if !user.owned_items.contains(item_id) {
+            user.owned_items.push(item_id.clone());
+        }
+    }
+    user.updated_at = Utc::now();
+}
+
+/// Apply an `EconomyMutationRequest` to a `UserRecord`, rejecting negative balances or missing cards.
+pub fn validate_and_apply_mutation(
+    user: &mut UserRecord,
+    req: &EconomyMutationRequest,
+) -> Result<(), crate::error::AppError> {
+    use crate::error::AppError;
+
+    let new_elc = user
+        .elc
+        .checked_add(req.delta_elc)
+        .ok_or_else(|| AppError::bad_request("ELC overflow"))?;
+    let new_atm = user
+        .atm
+        .checked_add(req.delta_atm)
+        .ok_or_else(|| AppError::bad_request("ATM overflow"))?;
+    let new_dust = user
+        .atom_dust
+        .checked_add(req.delta_dust)
+        .ok_or_else(|| AppError::bad_request("Atom Dust overflow"))?;
+
+    if new_elc < 0 {
+        return Err(AppError::bad_request_code(
+            "INSUFFICIENT_ELC",
+            format!("Insufficient ElemCoin (ELC): have {}", user.elc),
+        ));
+    }
+    if new_atm < 0 {
+        return Err(AppError::bad_request_code(
+            "INSUFFICIENT_ATM",
+            format!("Insufficient AtomGem (ATM): have {}", user.atm),
+        ));
+    }
+    if new_dust < 0 {
+        return Err(AppError::bad_request_code(
+            "INSUFFICIENT_DUST",
+            format!("Insufficient Atom Dust: have {}", user.atom_dust),
+        ));
+    }
+
+    // Validate card removals before mutating
+    for (cid, qty) in &req.remove_cards {
+        let owned = user.owned_cards.get(cid).copied().unwrap_or(0);
+        if owned < *qty {
+            return Err(AppError::bad_request_code(
+                "INSUFFICIENT_CARDS",
+                format!("Not enough copies of card '{cid}' (have {owned}, need {qty})"),
+            ));
+        }
+    }
+
+    user.elc = new_elc;
+    user.atm = new_atm;
+    user.atom_dust = new_dust;
+
+    for (cid, qty) in &req.remove_cards {
+        if let Some(entry) = user.owned_cards.get_mut(cid) {
+            *entry = entry.saturating_sub(*qty);
+            if *entry == 0 {
+                user.owned_cards.remove(cid);
+            }
+        }
+    }
+
+    for (cid, qty) in &req.add_cards {
+        if *qty > 0 {
+            *user.owned_cards.entry(cid.clone()).or_insert(0) += *qty;
+            user.unlock_hero_for_card(cid);
+            if let Some(card) = card_by_id(cid) {
+                if let Some(z) = card.atomic_number {
+                    if !user.unlocked_elements.contains(&z) {
+                        user.unlocked_elements.push(z);
+                    }
+                }
+            }
+        }
+    }
+
+    for item_id in &req.add_items {
+        if !user.owned_items.contains(item_id) {
+            user.owned_items.push(item_id.clone());
+        }
+    }
+    for item_id in &req.remove_items {
+        user.owned_items.retain(|x| x != item_id);
+    }
+
+    if let Some(pity) = req.set_pity_counter {
+        user.pity_counter = pity;
+    }
+    if req.add_xp > 0 {
+        user.add_xp(req.add_xp);
+    }
+    user.updated_at = Utc::now();
+    Ok(())
+}
+
+#[async_trait]
+pub trait StorageBackend: Send + Sync {
+    fn backend_name(&self) -> &'static str;
+
+    async fn ensure_indexes(&self) -> AppResult<()>;
+
+    // ---- Users ----
+    async fn create_user(&self, user: &UserRecord) -> AppResult<()>;
+    async fn get_user_by_id(&self, user_id: &str) -> AppResult<Option<UserRecord>>;
+    async fn get_user_by_email(&self, email: &str) -> AppResult<Option<UserRecord>>;
+    async fn update_user(&self, user: &UserRecord) -> AppResult<()>;
+    async fn list_users(&self, filter: &UserListFilter) -> AppResult<(Vec<UserRecord>, u64)>;
+    async fn top_leaderboard(&self, page: u64, limit: u64) -> AppResult<(Vec<UserRecord>, u64)>;
+
+    // ---- ACID Economy Ledger ----
+    async fn apply_economy_mutation(
+        &self,
+        req: EconomyMutationRequest,
+    ) -> AppResult<EconomyMutationResult>;
+
+    // ---- Inbox (Personal + Global Broadcast + user_mail_claims) ----
+    async fn create_personal_mails(&self, mails: Vec<PersonalMail>) -> AppResult<()>;
+    async fn create_global_mail(&self, mail: GlobalMail) -> AppResult<()>;
+    async fn list_inbox_for_user(&self, user_id: &str) -> AppResult<Vec<InboxItemView>>;
+    async fn claim_mail_atomic(
+        &self,
+        user_id: &str,
+        mail_id: &str,
+        idempotency_key: &str,
+        multiplier: u32,
+    ) -> AppResult<MailClaimResult>;
+    async fn claim_all_mails_atomic(
+        &self,
+        user_id: &str,
+        multiplier: u32,
+    ) -> AppResult<ClaimAllResult>;
+
+    // ---- Giftcodes & Atomic Redemptions ----
+    async fn create_giftcodes(&self, codes: Vec<GiftcodeRecord>) -> AppResult<()>;
+    async fn list_giftcodes(&self, page: u64, limit: u64) -> AppResult<(Vec<GiftcodeRecord>, u64)>;
+    async fn update_giftcode(
+        &self,
+        code: &str,
+        active: Option<bool>,
+        max_uses: Option<u32>,
+        expires_at: Option<Option<DateTime<Utc>>>,
+    ) -> AppResult<GiftcodeRecord>;
+    async fn redeem_giftcode_atomic(
+        &self,
+        user_id: &str,
+        code: &str,
+        multiplier: u32,
+    ) -> AppResult<GiftcodeRedeemResult>;
+
+    // ---- Admin Governance Audit Logs & Runtime Config ----
+    async fn append_audit_log(&self, log: AdminAuditLog) -> AppResult<()>;
+    async fn list_audit_logs(&self, page: u64, limit: u64) -> AppResult<(Vec<AdminAuditLog>, u64)>;
+    async fn get_runtime_config(&self) -> AppResult<ServerRuntimeConfig>;
+    async fn save_runtime_config(&self, cfg: &ServerRuntimeConfig) -> AppResult<()>;
+    async fn economy_stats(&self) -> AppResult<EconomyStats>;
+}

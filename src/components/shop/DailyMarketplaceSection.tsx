@@ -177,10 +177,10 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
           </div>
           <div>
             <h2 className="text-base font-bold text-white flex items-center gap-2">
-              Phúc Lợi Hàng Ngày & Chợ Thẻ Luân Phiên (Daily Market)
+              Quà Ngày &amp; Chợ Thẻ
             </h2>
             <p className="text-xs text-slate-400">
-              Nhận quà miễn phí mỗi 24 giờ và săn các thẻ nguyên tố/hợp chất với giá ưu đãi đặc biệt.
+              Quà miễn phí mỗi 24h • Ưu đãi thẻ lẻ giảm tới 30%
             </p>
           </div>
         </div>
@@ -207,7 +207,7 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
                 </span>
               </div>
               <h3 className="text-sm font-bold text-white mt-1">100 Elemental Shards</h3>
-              <p className="text-xs text-slate-400">Dùng để ghép và rèn thẻ bài trong Xưởng</p>
+              <p className="text-xs text-slate-400">Dùng chế tác thẻ bài</p>
             </div>
           </div>
 

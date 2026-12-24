@@ -1,6 +1,6 @@
 // Service Worker for ELEMENTA Offline Gameplay
 // High-Reliability Dynamic Runtime Cache for GDPT 2018 Classroom Environments
-const CACHE_NAME = 'elementa-v1.2';
+const CACHE_NAME = 'elementa-v4.0';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -40,6 +40,27 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   // Only handle GET requests
   if (e.request.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(e.request.url);
+  } catch {
+    return;
+  }
+
+  // Never intercept WebSocket upgrades, non-HTTP(S) schemes, API routes, or health probes
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/api' ||
+    url.pathname.startsWith('/ws') ||
+    url.pathname === '/healthz'
+  ) {
+    return;
+  }
+
+  // Bypass Upgrade: websocket requests regardless of path
+  if (e.request.headers.get('upgrade') === 'websocket') return;
 
   e.respondWith(
     caches.match(e.request).then((cachedResponse) => {

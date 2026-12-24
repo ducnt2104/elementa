@@ -102,7 +102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleResetData = () => {
-    if (window.confirm('Cảnh báo: Toàn bộ tiến trình chơi, bộ bài và lịch CA-SRS sẽ bị xóa về trạng thái ban đầu. Bạn có chắc chắn không?')) {
+    if (window.confirm('Cảnh báo: Toàn bộ tiến trình chơi và bộ bài sẽ đặt lại về mặc định. Bạn chắc chắn không?')) {
       GameStorage.resetAll();
       window.location.reload();
     }
@@ -115,7 +115,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex items-center justify-between border-b border-navy-light/40 pb-3">
           <div className="flex items-center gap-2">
             <Settings className="w-5 h-5 text-cyan-ion" />
-            <h3 className="font-serif text-lg font-bold text-ivory">Cài Đặt Hệ Thống & Lưu Trữ</h3>
+            <h3 className="font-serif text-lg font-bold text-ivory">Cài Đặt Hệ Thống</h3>
           </div>
           <button
             onClick={() => {
@@ -169,13 +169,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Accessibility Settings */}
         <div className="p-4 rounded-xl bg-obsidian border border-navy-light/60 space-y-3">
           <h4 className="font-serif text-xs font-bold uppercase tracking-wider text-lime-mineral">
-            Tiếp Cận & Khả Năng Hiển Thị
+            Hiển Thị &amp; Chuyển Động
           </h4>
 
           <div className="flex items-center justify-between text-xs">
             <div>
-              <span className="text-ivory font-semibold block">Giảm hiệu ứng chuyển động (Reduced Motion)</span>
-              <span className="text-[10px] text-ivory-muted">Giảm rung lắc và hoạt ảnh khi chiến đấu</span>
+              <span className="text-ivory font-semibold block">Giảm Chuyển Động</span>
+              <span className="text-[10px] text-ivory-muted">Tắt rung lắc khi giao tranh</span>
             </div>
             <input
               type="checkbox"
@@ -193,17 +193,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Graphics & Rendering Performance Profile */}
         <div className="p-4 rounded-xl bg-obsidian border border-navy-light/60 space-y-3">
           <h4 className="font-serif text-xs font-bold uppercase tracking-wider text-cyan-ion flex items-center justify-between">
-            <span>Đồ Họa & Hiệu Năng 60 FPS</span>
-            <span className="font-mono text-[10px] text-ivory-muted font-normal">Adaptive VFX</span>
+            <span>Đồ Họa &amp; Hiệu Ứng</span>
+            <span className="font-mono text-[10px] text-ivory-muted font-normal">VFX</span>
           </h4>
 
           <div className="grid grid-cols-3 gap-2">
             {(['PERFORMANCE', 'BALANCED', 'ULTRA'] as const).map((q) => {
               const isSel = graphicsQuality === q;
               const labels = {
-                PERFORMANCE: { name: 'Hiệu Năng', desc: '80 hạt VFX • Mượt mà' },
-                BALANCED: { name: 'Cân Bằng', desc: '200 hạt • Mặc định' },
-                ULTRA: { name: 'Tối Đa (Ultra)', desc: '350 hạt • Đầy đủ hiệu ứng' }
+                PERFORMANCE: { name: 'Tiết Kiệm', desc: 'Nhẹ máy' },
+                BALANCED: { name: 'Cân Bằng', desc: 'Mặc định' },
+                ULTRA: { name: 'Tối Đa', desc: 'Đầy đủ hiệu ứng' }
               }[q];
 
               return (
@@ -232,7 +232,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Persistence & Backup */}
         <div className="p-4 rounded-xl bg-obsidian border border-navy-light/60 space-y-3">
           <h4 className="font-serif text-xs font-bold uppercase tracking-wider text-ivory">
-            Quản Lý Tiến Trình (Offline LocalStorage)
+            Sao Lưu Tiến Trình
           </h4>
 
           <div className="grid grid-cols-2 gap-2 text-xs">

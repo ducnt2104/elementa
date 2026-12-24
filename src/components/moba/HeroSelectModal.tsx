@@ -262,12 +262,12 @@ export const HeroSelectModal: React.FC<HeroSelectModalProps> = ({
             </div>
             <div>
               <h2 className="font-serif font-black text-base sm:text-lg text-ivory tracking-wide flex items-center gap-2">
-                CHỌN TƯỚNG NGUYÊN TỐ & CHẾ ĐỘ ĐẤU TRƯỜNG MOBA
+                CHỌN TƯỚNG MOBA
                 <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded bg-cyan-ion/20 text-cyan-ion border border-cyan-ion/40 font-bold">
-                  12 TƯỚNG IUPAC
+                  12 TƯỚNG
                 </span>
               </h2>
-              <p className="text-xs text-ivory-muted">Cân bằng nhịp độ giao tranh, máu khởi điểm 850 HP, 750g vàng và tương tác phản ứng tự nhiên</p>
+              <p className="text-xs text-ivory-muted">Khởi đầu: 850 HP • 750g Vàng • Phản ứng địa hình</p>
             </div>
           </div>
 

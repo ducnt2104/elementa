@@ -101,10 +101,10 @@ export const MobaHeroShopModal: React.FC<MobaHeroShopModalProps> = ({
             </div>
             <div>
               <h3 className="font-serif font-black text-lg sm:text-xl text-ivory">
-                CỬA HÀNG NGUYÊN TỐ — MOBA HERO SHOP
+                Shop Tướng Nguyên Tố
               </h3>
               <p className="text-xs text-ivory-muted">
-                Mở khóa Tướng Nguyên Tố để điều khiển trong Đấu Trường MOBA 60 FPS
+                Mở khóa tướng MOBA • 500 Tokens / tướng
               </p>
             </div>
           </div>
@@ -225,7 +225,7 @@ export const MobaHeroShopModal: React.FC<MobaHeroShopModalProps> = ({
               <div className="p-3 rounded-xl bg-navy/60 border border-navy-light/40 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-copper">
                   <Info className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>Cơ Sở Khoa Học IUPAC</span>
+                  <span>Đặc Tính Hóa Học</span>
                 </div>
                 <p className="text-[11px] text-ivory-muted leading-relaxed">
                   {selectedHero.loreVI}
@@ -235,7 +235,7 @@ export const MobaHeroShopModal: React.FC<MobaHeroShopModalProps> = ({
               {/* In-Game Gameplay Stats */}
               <div className="space-y-1.5">
                 <span className="text-[11px] font-bold text-ivory font-mono uppercase tracking-wider">
-                  Chỉ Số Khởi Điểm Gameplay
+                  Chỉ Số Cơ Bản
                 </span>
                 <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
                   <div className="p-2 rounded-lg bg-navy/80 border border-navy-light/40 flex justify-between">
@@ -284,7 +284,7 @@ export const MobaHeroShopModal: React.FC<MobaHeroShopModalProps> = ({
               {isSelectedOwned ? (
                 <div className="w-full py-3 rounded-xl bg-emerald-950/80 border border-emerald-500/50 text-emerald-300 font-bold text-xs flex items-center justify-center gap-2 shadow">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>ĐÃ SỞ HỮU — SẴN SÀNG THAM GIA ĐẤU TRƯỜNG MOBA</span>
+                  <span>ĐÃ SỞ HỮU • SẴN SÀNG RA TRẬN</span>
                 </div>
               ) : (
                 <button

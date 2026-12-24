@@ -1,0 +1,12 @@
+[package]
+name = "elementa-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Pure-Rust, zero-I/O, WASM-compatible chemistry, TCG, MOBA 2.5D, AI, economy, and search engine for ELEMENTA v4.0"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

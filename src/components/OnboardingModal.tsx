@@ -22,39 +22,39 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose }) => 
 
   const steps = [
     {
-      title: '1. Danh Pháp Kép & Thuộc Tính Chuẩn IUPAC',
+      title: '1. Thẻ Nguyên Tố',
       icon: <Sparkles className="w-8 h-8 text-cyan-ion" />,
       content:
-        'Chào mừng đến với ELEMENTA! Mỗi thẻ bài đồng bộ 3 hệ quy chiếu: Kí hiệu Latinh (Na, Fe, Cu), Danh pháp chuẩn quốc tế tiếng Anh (Sodium, Iron, Copper) và Tên tiếng Việt truyền thống. Chỉ số ATK_ox, ATK_red và DEF_stab được tính toán trực tiếp từ Độ âm điện Pauling χ và Năng lượng ion hóa I₁ sơ cấp của IUPAC.',
-      tip: 'Nhìn vào Nhóm (IA, IIA, VIIA, VIIIA) để dự đoán vai trò chiến thuật của bất kỳ nguyên tố nào.'
+        '118 nguyên tố với chỉ số sức mạnh gắn liền tính chất hóa học thật. Mỗi nhóm nguyên tố mang vai trò chiến thuật riêng.',
+      tip: 'Kiềm IA đánh nổ mạnh • Halogen VIIA ăn mòn • Khí hiếm VIIIA tạo khiên trơ.'
     },
     {
-      title: '2. Tối Ưu Hóa Kho Đồ Chiến Thuật 10 Ô',
+      title: '2. Xây Bộ Bài',
       icon: <Layers className="w-8 h-8 text-copper" />,
       content:
-        'Bạn được chọn tối đa 10 thẻ vào bộ bài. Hãy tuân thủ tỉ lệ vàng: khoảng 4 nguyên tố tấn công chủ lực (Na, K, Cl), 3 thẻ điều kiện môi trường (H₂O, O₂, t°) và 3 nguyên tố phòng thủ/hóa giải (He, Fe, Cu, NaOH). Nếu không mang thẻ môi trường, bạn sẽ không thể kích hoạt bất kỳ Combo nào!',
-      tip: 'Bộ bài 10 ô tạo ra hơn 13.1 triệu biến thể chiến thuật không bao giờ nhàm chán.'
+        'Phối hợp Nguyên Tố, Phép Môi Trường và Bẫy Phản Công trong bộ bài để mở chuỗi combo tối đa.',
+      tip: 'Luôn mang theo thẻ môi trường (H₂O, O₂, Nhiệt độ) để kích hoạt phản ứng chủ lực.'
     },
     {
-      title: '3. Chiến Đấu Bằng Phản Ứng Hóa Học Thật (DCSM)',
+      title: '3. Phản Ứng Thật',
       icon: <Sword className="w-8 h-8 text-coral-reaction" />,
       content:
-        'Trên sàn đấu, việc ghép các thẻ không phải là phép cộng số học ngẫu nhiên! Bạn phải đưa Chất tham gia + Tác nhân điều kiện cần thiết lên sàn đấu rồi nhấn "Kích Hoạt Combo". Ví dụ: Natri (Na) + Nước (H₂O) tạo bùng nổ nhiệt R01; Sắt (Fe) + Oxy (O₂) + Nước (H₂O) tạo gỉ sắt ăn mòn DoT R02.',
-      tip: 'Thử-sai tùy tiện sẽ bị phạt Mana và hiển thị lý do khoa học tức thời!'
+        'Kết hợp đúng chất tham gia và điều kiện trên sân (vd: 2Na + 2H₂O → 2NaOH + H₂↑) để gây sát thương đột biến.',
+      tip: 'Phản ứng sai bản chất sẽ không xảy ra — để ý dãy hoạt động kim loại!'
     },
     {
-      title: '4. Thử Sai An Toàn & Ôn Tập Ngắt Quãng (CA-SRS)',
+      title: '4. Đấu Trường MOBA',
       icon: <Clock className="w-8 h-8 text-lime-mineral" />,
       content:
-        'Nếu bạn ghép sai bản chất (như cho Đồng Cu tác dụng với dung dịch HCl loãng), hệ thống sẽ vô hiệu hóa đòn đánh và giải thích: "Cu đứng sau H trong dãy hoạt động hóa học". Lỗi này lập tức được đưa vào thuật toán CA-SRS để nhắc lại theo chu kỳ giãn cách 1 - 3 - 7 - 14 ngày, biến sai sót thành trí nhớ bền vững.',
-      tip: 'Không cần ghi nhớ máy móc: trải nghiệm trong game tự khắc ghi kiến thức vào phản xạ.'
+        'Điều khiển tướng nguyên tố trên chiến trường thời gian thực 3v3 / 5v5, phá trụ và phối hợp chiêu thức tạo phản ứng diện rộng.',
+      tip: 'Tận dụng dòng sông H₂O và bụi cỏ để kích hoạt hiệu ứng địa hình bất ngờ.'
     },
     {
-      title: '5. Tự Thiết Kế Kỹ Năng Tại Xưởng Sáng Tạo AI',
+      title: '5. Xưởng Sáng Tạo',
       icon: <Palette className="w-8 h-8 text-cyan-ion" />,
       content:
-        'Khi thăng cấp, bạn được tự vẽ biểu tượng và viết mô tả chiêu thức dựa trên tính chất nguyên tố. Hệ thống AI 3 lớp (Delimiter Sandboxing + Local RAG + Hard-Capped JSON Schema) sẽ đối chiếu với cơ sở dữ liệu IUPAC, chấm điểm khoa học và kẹp trần chỉ số cân bằng, đảm bảo 0% ảo giác và 0% gian lận.',
-      tip: 'Hãy chứng minh bạn là một nhà giả kim hiện đại am hiểu khoa học!'
+        'Tự vẽ biểu tượng và thiết kế kỹ năng nguyên tố mới. Chỉ số được kiểm duyệt và cân bằng tự động trước khi vào trận.',
+      tip: 'Mô tả đúng tính chất hóa học sẽ mở khóa chỉ số mạnh và hiệu ứng chuẩn.'
     }
   ];
 

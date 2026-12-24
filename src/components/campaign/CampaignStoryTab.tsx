@@ -218,10 +218,10 @@ export const CampaignStoryTab: React.FC<CampaignStoryTabProps> = ({ completedSta
           </div>
           <div>
             <h1 className="text-xl font-black tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-teal-300 via-cyan-200 to-white">
-              CHIẾN DỊCH CHINH PHỤC NGUYÊN TỐ (CAMPAIGN STORY)
+              CHIẾN DỊCH CHINH PHỤC
             </h1>
             <p className="text-xs text-slate-400">
-              Chinh phục 5 hẻm vực môi trường hóa học khắc nghiệt & đánh bại các Boss Thần Hóa Học
+              Vượt ải môi trường • Hạ Boss nhận thẻ hiếm
             </p>
           </div>
         </div>

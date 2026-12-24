@@ -87,11 +87,11 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
                 ELEMENTA MOBA
               </span>
               <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/40">
-                ĐẤU TRƯỜNG 60 FPS
+                MOBA 2.5D
               </span>
             </div>
             <p className="text-xs text-ivory-muted mt-0.5">
-              Thung Lũng Liên Kết • 12 Tướng Nguyên Tố IUPAC • Phản ứng hóa học thời gian thực
+              Thung Lũng Liên Kết • 12 Tướng Nguyên Tố
             </p>
           </div>
         </div>
@@ -134,8 +134,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
                 3 CHẾ ĐỘ
               </span>
             </div>
-            <p className="text-sm text-ivory-muted mt-1 leading-relaxed">
-              Chiến đấu thời gian thực trên bản đồ Thung Lũng Liên Kết: Đấu Thường Bot, Đấu Hạng Bot & Hạng Người Chơi.
+            <p className="text-sm text-ivory-muted mt-1">
+              Đấu Bot • Xếp Hạng AI • PvP Trực Tuyến
             </p>
           </div>
         </div>
@@ -168,8 +168,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
             <h3 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-cyan-300 transition-colors">
               Shop Nguyên Tố
             </h3>
-            <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-              Mở khóa các Tướng Nguyên Tố mới (500 Tokens/tướng). Tách biệt hoàn toàn khỏi kho thẻ TCG.
+            <p className="text-xs text-ivory-muted mt-1">
+              500 Tokens / Tướng • 12 Tướng Nguyên Tố
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-cyan-400 font-bold">
@@ -198,8 +198,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
             <h3 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-emerald-300 transition-colors">
               Nguyên Tố Của Tôi
             </h3>
-            <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-              Quản lý danh sách các tướng đã mở khóa, độ thông thạo, bảng ngọc bổ trợ và vai trò chiến đấu.
+            <p className="text-xs text-ivory-muted mt-1">
+              Đội hình sở hữu • Thông thạo • Vai trò
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-emerald-400 font-bold">
@@ -228,8 +228,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
             <h3 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-purple-300 transition-colors">
               Kỹ Năng & Thông Tin
             </h3>
-            <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-              Chi tiết bộ chiêu thức Passive, Q, W, E, R, hướng dẫn combo giao tranh và cơ sở hóa học IUPAC.
+            <p className="text-xs text-ivory-muted mt-1">
+              Nội tại • Q/W/E/R • Combo phản ứng
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-purple-400 font-bold">
@@ -258,8 +258,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
             <h3 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-amber-300 transition-colors">
               Hạng & Lịch Sử Đấu
             </h3>
-            <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-              Theo dõi bậc xếp hạng MOBA Bot và MOBA PvP riêng biệt. Tỉ lệ thắng, KDA và chuỗi thăng hạng.
+            <p className="text-xs text-ivory-muted mt-1">
+              Rank Bot &amp; PvP • KDA • Tỉ lệ thắng
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-amber-400 font-bold">
@@ -288,8 +288,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
             <h3 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-rose-300 transition-colors">
               Nhiệm Vụ & Tiến Trình
             </h3>
-            <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-              Nhiệm vụ hạ gục đối thủ, phá hủy trụ hóa học và kích nổ chuỗi phản ứng trên đấu trường nhận Token.
+            <p className="text-xs text-ivory-muted mt-1">
+              Hạ gục • Phá trụ • Phản ứng nhận Token
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-rose-400 font-bold">
@@ -318,8 +318,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
             <h3 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-slate-200 transition-colors">
               Cài Đặt Điều Khiển
             </h3>
-            <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-              Chỉnh độ nhạy cần ảo Virtual Joystick, chế độ Quick-Cast tung chiêu nhanh và đồ họa 60 FPS.
+            <p className="text-xs text-ivory-muted mt-1">
+              Cần ảo • Tung chiêu nhanh • Hiệu ứng
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-slate-400 font-bold">
@@ -348,8 +348,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
             <h3 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-cyan-300 transition-colors">
               Quay Về Home Hub
             </h3>
-            <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-              Trở về trung tâm sảnh chính ELEMENTA để chuyển sang Đấu Bài Chiến Thuật TCG hoặc tra cứu học tập.
+            <p className="text-xs text-ivory-muted mt-1">
+              Sảnh Chính ELEMENTA
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-cyan-400 font-bold">
@@ -372,7 +372,7 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
                 </div>
                 <div>
                   <h3 className="font-serif font-black text-xl text-ivory">CHỌN CHẾ ĐỘ ĐẤU TRƯỜNG MOBA</h3>
-                  <p className="text-xs text-ivory-muted">Chiến đấu thời gian thực 60 FPS trên bản đồ Thung Lũng Liên Kết</p>
+                  <p className="text-xs text-ivory-muted">Thung Lũng Liên Kết • 3v3 / 5v5</p>
                 </div>
               </div>
               <button
@@ -400,8 +400,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
                   <h4 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-cyan-300 transition-colors">
                     1. Chơi Bot (Casual vs AI)
                   </h4>
-                  <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                    Luyện tập kỹ năng, thử nghiệm tướng mới và cảm nhận nhịp độ 60 FPS không ảnh hưởng thứ hạng.
+                  <p className="text-xs text-ivory-muted mt-1">
+                    Luyện tướng &amp; combo • Không trừ hạng
                   </p>
                 </div>
                 <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-cyan-400 font-bold">
@@ -426,8 +426,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
                   <h4 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-amber-300 transition-colors">
                     2. Đấu Hạng Bot (Ranked vs AI)
                   </h4>
-                  <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                    Thi đấu leo hạng với đối thủ bot thông minh tăng tiến theo bậc rank. Tích lũy MMR MOBA.
+                  <p className="text-xs text-ivory-muted mt-1">
+                    Leo bậc AI • Tích lũy MMR MOBA
                   </p>
                 </div>
                 <div className="mt-4 pt-3 border-t border-amber-500/30 flex items-center justify-between text-xs text-amber-400 font-bold">
@@ -452,8 +452,8 @@ export const MobaMainMenu: React.FC<MobaMainMenuProps> = ({
                   <h4 className="font-serif font-black text-base text-ivory mt-3 group-hover:text-emerald-300 transition-colors">
                     3. Đấu Hạng Người Chơi (PvP)
                   </h4>
-                  <p className="text-xs text-ivory-muted mt-1 leading-relaxed">
-                    Hàng đợi ghép trận trực tuyến đối đầu người chơi thật trên đấu trường thời gian thực.
+                  <p className="text-xs text-ivory-muted mt-1">
+                    Ghép trận trực tuyến • Tranh hạng PvP
                   </p>
                 </div>
                 <div className="mt-4 pt-3 border-t border-navy-light/40 flex items-center justify-between text-xs text-emerald-400 font-bold">

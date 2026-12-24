@@ -1,0 +1,20 @@
+{
+  "name": "elementa-wasm",
+  "type": "module",
+  "collaborators": [
+    "ELEMENTA Engineering Team"
+  ],
+  "description": "WebAssembly (wasm-bindgen) bindings for ELEMENTA v4.0 chemistry, TCG, MOBA 2.5D, AI, search, and procedural VFX engines",
+  "version": "4.0.0",
+  "license": "MIT",
+  "files": [
+    "elementa_wasm_bg.wasm",
+    "elementa_wasm.js",
+    "elementa_wasm.d.ts"
+  ],
+  "main": "elementa_wasm.js",
+  "types": "elementa_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

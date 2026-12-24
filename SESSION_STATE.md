@@ -518,3 +518,29 @@
   - `dist/assets/vendor-react-CfDz6BDZ.js` (142.93 kB)
   - `dist/assets/vendor-icons-BaSvjfq-.js` (38.38 kB)
   - `dist/assets/index-qg5J8Er4.css` (118.35 kB)
+
+
+---
+
+## ELEMENTA v4.0 + v4.5 Production Upgrade
+- **Rust Workspace (`Cargo.toml`, `crates/`)**:
+  - `crates/elementa-core`: Pure-Rust deterministic core (118 elements, >=160 stoichiometrically balanced reactions, 235+ normalized TCG cards, 26 shop items, 15-floor Lab Tower, fuzzy search, **v4.5 Yu-Gi-Oh! Official-Logic Duel Engine** with 6-phase FSM / Tribute / Fusion / Synchro / Xyz / SS1-3 LIFO Chain Resolver / Chemistry Clash, **Cross-Mode Unified Element Vault & Card-to-MOBA Skill Forge** with 48 composable primitives, 12 unique hero kits, 117 card blueprints, and Balance Guard, plus **Pro MOBA 2.5D** Tower Aggro, 30s waves, +35% last-hit, Jungle/Plasma Dragon buffs, Bush Stealth, 18 branching items, 5 Summoner Spells, and CC timers).
+  - `crates/elementa-server`: Production Axum server with Argon2id + HS256 JWT, RBAC (`super_admin > admin > moderator > user`), dual ACID `MongoStore` + `MemoryStore`, Moka cache, rate limiting, GMT+7 daily/weekly progression resets, 100% 403 Ownership Lock, 10-pack Legendary Pity, Inbox/Global Broadcast + Giftcode batch CSV, `/api/v4/admin/**` Governance Console, `/api/v4/vault` & `/api/v4/loadouts`, SSRF-hardened `/api/v4/audio/proxy`, Gemini Hero Forge pool, and unified `/ws` PvP Hub (TCG & Yu-Gi-Oh! Duel with `INVALID_MOVE` anti-cheat + 30s reconnect state restore).
+  - `crates/elementa-wasm` + `src/wasm/pkg` + `src/workers/elementaWasm.worker.ts` + `src/services/wasmBridge.ts`: 42 zero-panic `#[wasm_bindgen]` exports (`elementa_wasm_bg.wasm`: `1,035.04 kB` raw / `379.92 kB` gzip) running in a dedicated Web Worker with headless Node fallback.
+- **Frontend v4.0 + v4.5 (`src/services/`, `src/vfx/`, `src/components/v4/`, `src/App.tsx`, `src/components/Navbar.tsx`)**:
+  - Core clients & Living VFX/Audio: `rustApiClient.ts`, `wsClient.ts` (including `duel_started`/`duel_state_update`/`duel_action`), `themeRegistry.ts` (6 Ownership-Locked animated themes), `livingVfxEngine.ts` (Canvas2D + <40 FPS watchdog + 35ms Hit-Stop), `soundManagerV4.ts` (6 adaptive BGM + 14 SFX + proxy custom audio), `VfxCard3D.tsx`, `LivingAvatarFrame.tsx` (60FPS WASM kinematics), `BoosterTearModal.tsx`, `ReactionCutInOverlay.tsx`, `deckDraftIdb.ts`.
+  - Lazy-loaded v4/v4.5 UIs integrated into `App.tsx` & `Navbar.tsx` (with `/admin` direct routing, Inbox unread WS badge, ELC/ATM wallet chips, mobile 360px-safe bottom bar auto-hidden during live combat): `YuGiOhDuelV4Tab`, `SkillForgeLoadoutTab`, `ProMobaV4Tab`, `EconomyHubTab`, `CosmeticShopV4Tab`, `AdminConsoleTab`, `HandbookV4Tab`, `LabTowerV4Tab`, `DeckCraftV4Tab`, `AuthV4Modal`, `InboxGiftcodeModal`, `PlayableTutorialModal`, `HeroForgeAiModal`, `AudioVfxSettingsPanel`.
+- **Production Packaging & CI**:
+  - 4-stage non-root `Dockerfile` (`wasm-builder` -> `frontend-builder` -> `server-builder` -> `debian:bookworm-slim` runtime on `:8080`), `.dockerignore`, 1-click `render.yaml`, zero-secret `.env.example`, hardened `.gitignore` + CSP (`wasm-unsafe-eval`, `/ws`) + SW bypass, and `.github/workflows/ci.yml` (replaced legacy `deploy.yml`).
+- **Verified Test & Build Results**:
+  - Rust workspace (`cargo test --workspace` + `cargo clippy --workspace --all-targets -- -D warnings`): **48/48 passed, 0 warnings** (Core 28/28, Server 12/12, WASM 8/8).
+  - Frontend typecheck & production build (`npm run typecheck`, `npm run build`): **0 TS errors**, Vite build clean in **39.76s** (`dist/assets/index-BhJlDSLE.css`, dedicated lazy chunks for all v4/v4.5 modules).
+  - Core verification suites (**506/506 assertions passed, 0 failed**):
+    - `test-two-pillars-tcg-moba.mjs`: **60/60 PASS**
+    - `test-accessibility-aria-navigation.mjs`: **41/41 PASS**
+    - `test-production-full-smoke.mjs`: **6/6 PASS**
+    - `test-csp-security-headers.mjs`: **19/19 PASS**
+    - `test-duel-engine.mjs`: **129/129 PASS**
+    - `test-moba.mjs`: **147/147 PASS**
+    - `test-starter-pack-50-cards.mjs`: **88/88 PASS**
+    - `test-card-catalog-mega-7300.mjs`: **16/16 PASS**

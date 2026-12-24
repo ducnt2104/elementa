@@ -1,7 +1,11 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { App } from './App';
+import { restorePersistedTheme } from './vfx/themeRegistry';
 import './index.css';
+
+// Apply persisted UI theme variables before first render to prevent theme flash
+restorePersistedTheme();
 
 // PWA Service Worker Registration with Base URL Compatibility
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

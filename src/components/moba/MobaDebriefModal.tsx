@@ -96,7 +96,7 @@ export const MobaDebriefModal: React.FC<MobaDebriefModalProps> = ({
       return {
         badge: '💥 ĐỊA HÌNH SÔNG: NỔ KHÍ HYDRO (Na)',
         badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
-        tactical: 'Sóng xung kích nổ khí Hydro & Rung chấn màn hình (Trauma Shake)'
+        tactical: 'Sóng xung kích nổ khí H₂ & đẩy lùi'
       };
     }
     if (rx.id.startsWith('rx_freeze_river_') || rx.reactionRule?.id?.includes('freeze') || rx.reactionRule?.ruleCode === 'RX_NITROGEN_RIVER_FREEZE') {
@@ -149,7 +149,7 @@ export const MobaDebriefModal: React.FC<MobaDebriefModalProps> = ({
             </div>
             <div>
               <h2 className={`font-serif font-black text-2xl tracking-wider ${isVictory ? 'text-yellow-400' : 'text-red-400'}`}>
-                {isVictory ? 'CHIẾN THẮNG HOÀN TOÀN (VICTORY)' : 'THẤT BẠI (DEFEAT)'}
+                {isVictory ? 'CHIẾN THẮNG!' : 'THẤT BẠI'}
               </h2>
               <p className="text-xs text-ivory-muted">
                 Thời gian trận đấu: <span className="font-mono text-ivory font-bold">{minutes}:{seconds}</span> | Tướng: <span className="text-cyan-ion font-bold">{hero.name_vi}</span>
@@ -320,11 +320,11 @@ export const MobaDebriefModal: React.FC<MobaDebriefModalProps> = ({
             </div>
           )}
 
-          {/* Spaced Repetition (CA-SRS) Synchronization Notice */}
+          {/* Review Sync Notice */}
           <div className="p-3.5 rounded-xl bg-cyan-ion/10 border border-cyan-ion/30 flex items-center gap-3">
             <Sparkles className="w-5 h-5 text-cyan-ion shrink-0" />
             <div className="text-xs text-ivory-muted">
-              <strong className="text-ivory">Hệ thống Ôn Tập Ngắt Quãng (CA-SRS) Đã Đồng Bộ:</strong> Tất cả phản ứng trong trận đã được nạp vào ngân hàng ôn tập 1–3–7–14 ngày của bạn để củng cố trí nhớ dài hạn.
+              <strong className="text-ivory">Đã Lưu Sổ Phản Ứng:</strong> Toàn bộ phản ứng trong trận đã được thêm vào danh sách ôn tập.
             </div>
           </div>
         </div>
@@ -338,10 +338,10 @@ export const MobaDebriefModal: React.FC<MobaDebriefModalProps> = ({
                 onGoToSrs();
               }}
               className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 text-xs font-medium transition-all mr-auto"
-              title="Mở ngân hàng ôn tập ngắt quãng CA-SRS"
+              title="Mở Sổ Ôn Tập Phản Ứng"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Ôn Tập CA-SRS
+              Ôn Tập Phản Ứng
             </button>
           )}
           <button

@@ -49,7 +49,7 @@ export const ChemicalEnvironmentHud: React.FC<ChemicalEnvironmentHudProps> = ({ 
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-black uppercase tracking-wider text-slate-300">MÔI TRƯỜNG ĐẤU TRƯỜNG</span>
+              <span className="text-xs font-black uppercase tracking-wider text-slate-300">MÔI TRƯỜNG SÂN</span>
               {environment.environmentCardName && (
                 <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-cyan-950 border border-cyan-500/60 text-cyan-300">
                   {environment.environmentCardName}
@@ -57,7 +57,6 @@ export const ChemicalEnvironmentHud: React.FC<ChemicalEnvironmentHudProps> = ({ 
                 </span>
               )}
             </div>
-            <p className="text-[10px] text-slate-400 hidden sm:block">Đo lường nhiệt động học, pH & động hóa học theo chuẩn IUPAC</p>
           </div>
         </div>
 
@@ -147,7 +146,7 @@ export const ChemicalEnvironmentHud: React.FC<ChemicalEnvironmentHudProps> = ({ 
           {/* pH & Universal Indicator Scale */}
           <div className="bg-slate-950/70 p-2.5 rounded-lg border border-slate-800">
             <div className="flex items-center justify-between text-slate-300 font-semibold mb-1.5">
-              <span>Thang Chỉ Thị Vạn Năng (Universal Indicator)</span>
+              <span>Thang Chỉ Thị pH</span>
               <span className="font-mono font-black" style={{ color: indicator.hex }}>pH {environment.ph.toFixed(2)}</span>
             </div>
             {/* Visual gradient bar */}

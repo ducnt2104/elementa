@@ -1,0 +1,108 @@
+name: ELEMENTA CI (Rust + WASM + Frontend + Docker)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust Core, Server & WASM
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust Stable + wasm32 Target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - name: Cache Cargo Dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run Rust Workspace Tests
+        run: cargo test --workspace
+
+      - name: Run Clippy Strict Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Install wasm-pack
+        run: curl -fsSL https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+
+      - name: Build Release WASM Package
+        run: |
+          wasm-pack build crates/elementa-wasm --target web --release --out-dir ../../src/wasm/pkg
+          rm -f src/wasm/pkg/.gitignore
+
+      - name: Upload Built WASM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: elementa-wasm-pkg
+          path: src/wasm/pkg
+          retention-days: 1
+
+  frontend:
+    name: TypeScript, Vite Build & Core Tests
+    needs: [rust]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Download Built WASM Package
+        uses: actions/download-artifact@v4
+        with:
+          name: elementa-wasm-pkg
+          path: src/wasm/pkg
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Frontend Dependencies
+        run: npm ci
+
+      - name: TypeScript Strict Check
+        run: npx tsc --noEmit
+
+      - name: Production Vite Build
+        run: npm run build
+
+      - name: Run Core Regression & Security Suites
+        run: |
+          npx tsx tests/test-two-pillars-tcg-moba.mjs
+          node tests/test-accessibility-aria-navigation.mjs
+          node tests/test-csp-security-headers.mjs
+          node tests/test-pwa-service-worker-and-offline-ready.mjs
+          node tests/test-production-full-smoke.mjs
+          npx tsx tests/test-duel-engine.mjs
+          npx tsx tests/test-moba.mjs
+
+  docker:
+    name: Multi-Stage Docker Build Verification
+    needs: [rust, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Production Docker Image
+        run: docker build -t elementa:ci .

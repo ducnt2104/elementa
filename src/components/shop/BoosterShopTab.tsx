@@ -1019,14 +1019,14 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h1 className="font-serif font-black text-xl text-ivory">
-                Cửa Hàng Gói Thẻ Bài (Booster Shop)
+                Cửa Hàng Gói Thẻ
               </h1>
               <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 border border-fuchsia-500/40 text-fuchsia-300 font-mono text-[10px] font-bold">
-                GDPT 2018
+                5 LÁ / GÓI
               </span>
             </div>
             <p className="text-xs font-mono text-slate-400 mt-0.5">
-              Tách lẻ các gói theo Lớp (10, 11, 12), theo Loại chất, theo Chương sách giáo khoa và 4 Hộp lớn.
+              Đảm bảo Foil lá #5 • Bảo hiểm 10 gói UR/SEC
             </p>
           </div>
         </div>
@@ -1082,10 +1082,10 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
                 </span>
               </div>
               <h2 className="font-serif font-black text-xl text-obsidian mt-0.5 drop-shadow-sm">
-                PHÚC LỢI KHỞI ĐẦU: MỞ MIỄN PHÍ 10 GÓI THẺ (50 LÁ BÀI TỰ CHỌN)!
+                QUÀ TÂN THỦ: MIỄN PHÍ 10 GÓI (50 LÁ)!
               </h2>
               <p className="text-xs font-bold text-obsidian/90 mt-0.5">
-                Chọn bất kỳ Gói lẻ nào bên dưới (theo Lớp, Loại chất, Chương hoặc Hộp lớn) và bấm nút &quot;Mở 10 Gói Miễn Phí&quot;!
+                Chọn bất kỳ gói nào bên dưới để mở miễn phí.
               </p>
             </div>
           </div>
@@ -1380,7 +1380,7 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
                   </h2>
                 </div>
                 <p className="text-xs font-mono text-slate-400 mt-0.5">
-                  Bấm vào từng lá bài để lật mở, hoặc dùng nút &quot;Mở Tất Cả&quot;.
+                  Chạm từng lá để lật hoặc bấm &quot;Mở Tất Cả&quot;.
                 </p>
               </div>
 

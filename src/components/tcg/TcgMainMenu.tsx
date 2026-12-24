@@ -132,7 +132,7 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
               </span>
             </div>
             <p className="text-xs text-ivory-muted mt-0.5">
-              Trading Card Game Hóa Học • Luật Yu-Gi-Oh! 8000 LP • Phản ứng Hóa học Tương tác trên Sân
+              8000 LP • Sân 5+5+1 • Phản Ứng Hóa Học
             </p>
           </div>
         </div>
@@ -183,8 +183,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
             <h3 className="font-serif font-black text-2xl text-ivory mt-5 group-hover:text-rose-300 transition-colors tracking-wide">
               Chiến Dịch (Campaign)
             </h3>
-            <p className="text-xs sm:text-sm text-ivory-muted mt-2 leading-relaxed">
-              Hành trình phiêu lưu chinh phục các thử thách hóa học khắc nghiệt: Mưa Axit, Núi Lửa Nhiệt Nhôm, Hầm Băng Cryo trong các trận đấu bài TCG thực thụ.
+            <p className="text-xs sm:text-sm text-ivory-muted mt-2">
+              Mưa Axit • Núi Lửa • Hầm Băng • Thưởng thẻ Môi Trường hiếm
             </p>
           </div>
 
@@ -224,8 +224,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
             <h3 className="font-serif font-black text-2xl text-ivory mt-5 group-hover:text-amber-300 transition-colors tracking-wide">
               ĐẤU BÀI (BATTLE ARENA)
             </h3>
-            <p className="text-xs sm:text-sm text-ivory-muted mt-2 leading-relaxed">
-              Tranh tài chiến thuật theo chuẩn Master Rules 8000 LP: Đấu Thường Bot, Đấu Hạng Bot (Bot 60 Thẻ Max Catalog), Đấu Hạng PvP và Phòng Riêng Bạn Bè.
+            <p className="text-xs sm:text-sm text-ivory-muted mt-2">
+              Đấu Bot • Xếp Hạng AI • PvP Online • Phòng Riêng 1v1
             </p>
           </div>
 
@@ -265,8 +265,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
             <h4 className="font-serif font-black text-sm text-ivory mt-3 group-hover:text-cyan-300 transition-colors">
               Kho Bài Sở Hữu (Collection) & Xây Dựng Bộ Bài (Deck Builder)
             </h4>
-            <p className="text-[11px] text-ivory-muted mt-1 leading-relaxed">
-              Không gian hợp nhất: duyệt Thư Viện Thẻ Bài (Card Library), kho bài sở hữu và quản lý 9 ô bộ bài.
+            <p className="text-[11px] text-ivory-muted mt-1">
+              Thư Viện Thẻ Bài (Card Library) • 9 ô bộ bài
             </p>
           </div>
           <div className="mt-3 pt-2 border-t border-navy-light/40 flex items-center justify-between text-[11px] text-cyan-400 font-bold">
@@ -295,8 +295,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
             <h4 className="font-serif font-black text-sm text-ivory mt-3 group-hover:text-fuchsia-300 transition-colors">
               Shop Thẻ Bài & Chế Tạo
             </h4>
-            <p className="text-[11px] text-ivory-muted mt-1 leading-relaxed">
-              Mở gói thẻ theo Lớp, Hộp, Chương & chế tạo thẻ trực tiếp bằng Elemental Shards.
+            <p className="text-[11px] text-ivory-muted mt-1">
+              Mở gói Token • Chế tạo Shards
             </p>
           </div>
           <div className="mt-3 pt-2 border-t border-navy-light/40 flex items-center justify-between text-[11px] text-fuchsia-400 font-bold">
@@ -325,8 +325,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
             <h4 className="font-serif font-black text-sm text-ivory mt-3 group-hover:text-amber-300 transition-colors">
               Hạng & Lịch Sử Đấu
             </h4>
-            <p className="text-[11px] text-ivory-muted mt-1 leading-relaxed">
-              Nhật ký trận đấu, biến động MMR, phản ứng hóa học đã tạo và sổ cái giao dịch.
+            <p className="text-[11px] text-ivory-muted mt-1">
+              Trận đấu • MMR • Phản ứng đã tạo
             </p>
           </div>
           <div className="mt-3 pt-2 border-t border-navy-light/40 flex items-center justify-between text-[11px] text-amber-400 font-bold">
@@ -355,8 +355,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
             <h4 className="font-serif font-black text-sm text-ivory mt-3 group-hover:text-emerald-300 transition-colors">
               Nhiệm Vụ & Phúc Lợi
             </h4>
-            <p className="text-[11px] text-ivory-muted mt-1 leading-relaxed">
-              Thang bậc xếp hạng TCG (Bronze → Thần Tượng), nhận Token và Shards theo mùa giải.
+            <p className="text-[11px] text-ivory-muted mt-1">
+              Bảng hạng TCG • Thưởng Token &amp; Shards
             </p>
           </div>
           <div className="mt-3 pt-2 border-t border-navy-light/40 flex items-center justify-between text-[11px] text-emerald-400 font-bold">
@@ -408,8 +408,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
                     PVE BOSS
                   </span>
                 </div>
-                <p className="text-xs text-ivory-muted leading-relaxed">
-                  Chinh phục các ải boss thử thách môi trường: Mưa Axit, Núi Lửa Nhiệt Nhôm, Hầm Băng Cryo.
+                <p className="text-xs text-ivory-muted">
+                  Mưa Axit • Núi Lửa • Hầm Băng • Thưởng thẻ hiếm
                 </p>
                 <button
                   onClick={() => {
@@ -434,8 +434,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
                     LUYỆN TẬP
                   </span>
                 </div>
-                <p className="text-xs text-ivory-muted leading-relaxed">
-                  Đấu tập với AI thử nghiệm chiến thuật, combo phản ứng và kiểm tra tỷ lệ rút bài trong môi trường an toàn không trừ điểm.
+                <p className="text-xs text-ivory-muted">
+                  4 cấp độ AI • Thử combo • Không trừ MMR
                 </p>
                 <div className="grid grid-cols-2 gap-2 pt-2">
                   <button
@@ -488,8 +488,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
                     60 THẺ TỐI ĐA
                   </span>
                 </div>
-                <p className="text-xs text-ivory-muted leading-relaxed">
-                  Thi đấu tính điểm MMR chính thức với AI trang bị bộ bài 60 thẻ tối đa từ toàn bộ kho dữ liệu. Thắng nhận +25 MMR, thua -15 MMR.
+                <p className="text-xs text-ivory-muted">
+                  Bot 60 thẻ • Thắng +25 MMR • Thua -15 MMR
                 </p>
                 <button
                   onClick={() => {
@@ -514,8 +514,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
                     XẾP HẠNG MẠNG
                   </span>
                 </div>
-                <p className="text-xs text-ivory-muted leading-relaxed">
-                  Tìm đối thủ trực tuyến qua hệ thống xếp trận tự động. Cạnh tranh leo bậc trên Bảng Vinh Danh toàn quốc.
+                <p className="text-xs text-ivory-muted">
+                  Ghép trận tự động • Bảng Xếp Hạng PvP
                 </p>
                 <button
                   onClick={() => {
@@ -540,8 +540,8 @@ export const TcgMainMenu: React.FC<TcgMainMenuProps> = ({
                     PHÒNG RIÊNG
                   </span>
                 </div>
-                <p className="text-xs text-ivory-muted leading-relaxed">
-                  Tạo phòng riêng hoặc nhập mã 6 ký tự để so tài giao hữu cùng bạn bè và học sinh cùng lớp.
+                <p className="text-xs text-ivory-muted">
+                  Tạo phòng hoặc nhập mã 6 ký tự đấu giao hữu 1v1
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">

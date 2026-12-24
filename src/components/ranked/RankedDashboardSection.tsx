@@ -169,7 +169,7 @@ export const RankedDashboardSection: React.FC<RankedDashboardSectionProps> = ({
             <div className="flex items-center gap-2">
               <Award className="w-5 h-5 text-amber-400" />
               <h3 className="font-serif font-black text-base text-ivory">
-                Nhiệm Vụ Chiến Thuật & Sư Phạm GDPT 2018
+                Nhiệm Vụ &amp; Thưởng
               </h3>
               {pendingClaimsCount > 0 && (
                 <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-obsidian text-[10px] font-mono font-black animate-pulse">
@@ -199,7 +199,7 @@ export const RankedDashboardSection: React.FC<RankedDashboardSectionProps> = ({
                 }`}
               >
                 <BookOpen className="w-3 h-3" />
-                Chương Trình GDPT
+                Hóa Học
               </button>
             </div>
           </div>

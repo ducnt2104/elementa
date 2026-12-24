@@ -61,17 +61,20 @@ export const PlayHubTab: React.FC<PlayHubTabProps> = ({
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_30%_30%,_rgba(6,182,212,0.15),transparent_70%)] pointer-events-none" />
 
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-3">
+          <div className="space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 tracking-wider uppercase">
               <Atom className="w-3.5 h-3.5 text-cyan-400" />
-              Trung Tâm Đấu Trường Đa Chế Độ
+              Đấu Trường ELEMENTA
             </div>
-            <h1 className="text-3xl md:text-5xl font-extrabold tracking-tight text-white bg-clip-text text-transparent bg-gradient-to-r from-cyan-200 via-sky-300 to-indigo-300">
+            <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-white bg-clip-text text-transparent bg-gradient-to-r from-cyan-200 via-sky-300 to-indigo-300">
               CHỌN CHẾ ĐỘ CHƠI
             </h1>
-            <p className="text-slate-300 max-w-2xl text-sm md:text-base leading-relaxed">
-              Trải nghiệm các chế độ thi đấu phong phú: từ Đấu Bài Thẻ TCG chuẩn quốc tế, Chiến Dịch Cốt Truyện Lịch Sử, Đấu Trường MOBA thời gian thực, cho đến Ghép Trận Online P2P.
-            </p>
+            <div className="flex flex-wrap gap-2 text-xs font-mono text-slate-300">
+              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-slate-700">TCG 8000 LP</span>
+              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-slate-700">MOBA 3v3 / 5v5</span>
+              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-slate-700">Chiến Dịch Boss</span>
+              <span className="px-2.5 py-0.5 rounded-lg bg-slate-900/80 border border-slate-700">PvP Online</span>
+            </div>
           </div>
 
           {onBackToMenu && (
@@ -101,10 +104,10 @@ export const PlayHubTab: React.FC<PlayHubTabProps> = ({
                 <span className="text-[10px] font-semibold text-slate-400">Tùy Chọn AI</span>
               </div>
               <h2 className="text-xl font-bold text-white group-hover:text-amber-300 transition-colors">
-                Đấu Thường TCG (Luyện Tập)
+                Đấu Thường TCG
               </h2>
-              <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                So tài chiến thuật với AI mô phỏng học máy. Thử nghiệm bộ bài hóa học, kích hoạt phản ứng oxi hóa - khử và tổng hợp các hợp chất huyền thoại.
+              <p className="text-xs text-slate-400 mt-1.5">
+                8000 LP • 3 cấp AI • Không trừ hạng
               </p>
             </div>
 
@@ -152,15 +155,15 @@ export const PlayHubTab: React.FC<PlayHubTabProps> = ({
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 uppercase">
-                  Leo Rank Mùa Giải
+                  Leo Rank
                 </span>
-                <span className="text-[10px] font-semibold text-rose-400">Ranked Elo</span>
+                <span className="text-[10px] font-semibold text-rose-400">MMR</span>
               </div>
               <h2 className="text-xl font-bold text-white group-hover:text-rose-300 transition-colors">
-                Xếp Hạng Đấu Thần
+                Xếp Hạng TCG
               </h2>
-              <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                Thi đấu căng thẳng tranh hạng mùa giải. Thu thập điểm Elo, nhận danh hiệu Đấu Thần Nguyên Tố và rương quà Shards siêu cấp sau mỗi tuần thi đấu.
+              <p className="text-xs text-slate-400 mt-1.5">
+                Tranh hạng mùa giải • Rương Shards &amp; Danh hiệu
               </p>
             </div>
 
@@ -190,15 +193,15 @@ export const PlayHubTab: React.FC<PlayHubTabProps> = ({
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 uppercase">
-                  Cốt Truyện GDPT 2018
+                  PvE Boss
                 </span>
-                <span className="text-[10px] font-semibold text-indigo-400">10 Màn Chơi</span>
+                <span className="text-[10px] font-semibold text-indigo-400">Thẻ Hiếm</span>
               </div>
               <h2 className="text-xl font-bold text-white group-hover:text-indigo-300 transition-colors">
-                Chiến Dịch Lịch Sử Hóa Học
+                Chiến Dịch Boss
               </h2>
-              <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                Hành trình xuyên thời gian từ thuyết Bốn Nguyên Tố cổ đại, thuyết Nhiệt Tố, bảng tuần hoàn Mendeleev tới cơ học lượng tử hiện đại.
+              <p className="text-xs text-slate-400 mt-1.5">
+                Vượt ải môi trường khắc nghiệt • Mở thẻ Môi Trường
               </p>
             </div>
 
@@ -228,21 +231,21 @@ export const PlayHubTab: React.FC<PlayHubTabProps> = ({
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 uppercase">
-                  Thời Gian Thực
+                  MOBA 2.5D
                 </span>
-                <span className="text-[10px] font-semibold text-cyan-400">Chiến Trường MOBA</span>
+                <span className="text-[10px] font-semibold text-cyan-400">3v3 / 5v5</span>
               </div>
               <h2 className="text-xl font-bold text-white group-hover:text-cyan-300 transition-colors">
-                Đấu Trường MOBA Nguyên Tố
+                Đấu Trường MOBA
               </h2>
-              <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                Điều khiển trực tiếp các Anh Hùng Nguyên Tố (Hydro, Oxi, Sắt, Clo...) với bộ chiêu thức hóa học, trụ phòng ngự và bùa lợi rừng.
+              <p className="text-xs text-slate-400 mt-1.5">
+                12 Tướng Nguyên Tố • Phá Trụ • Bùa Rừng
               </p>
             </div>
 
             <div className="flex items-center gap-2 text-xs text-cyan-300/80">
               <Zap className="w-4 h-4 text-cyan-400" />
-              <span>Chuyển động 60FPS mượt mà, đồ họa Canvas 2D/2.5D</span>
+              <span>Combo phản ứng thời gian thực</span>
             </div>
           </div>
 
@@ -264,21 +267,21 @@ export const PlayHubTab: React.FC<PlayHubTabProps> = ({
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 uppercase">
-                  Firebase / P2P Realtime
+                  PvP Online
                 </span>
-                <span className="text-[10px] font-semibold text-sky-400">Trực Tuyến</span>
+                <span className="text-[10px] font-semibold text-sky-400">1v1</span>
               </div>
               <h2 className="text-xl font-bold text-white group-hover:text-sky-300 transition-colors">
-                Sảnh Đấu Online (PvP)
+                Sảnh Đấu Online
               </h2>
-              <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                Tạo phòng đấu riêng, gửi mã phòng cho bạn bè hoặc ghép trận trực tuyến ngẫu nhiên qua hạ tầng mạng WebRTC / Firebase đồng bộ thời gian thực.
+              <p className="text-xs text-slate-400 mt-1.5">
+                Phòng riêng mã 6 ký tự • Ghép trận ngẫu nhiên
               </p>
             </div>
 
             <div className="flex items-center gap-2 text-xs text-sky-300/80">
               <Globe2 className="w-4 h-4 text-sky-400" />
-              <span>Đồng bộ trạng thái trận đấu tự động, độ trễ thấp</span>
+              <span>So tài trực tuyến cùng bạn bè</span>
             </div>
           </div>
 
@@ -300,21 +303,21 @@ export const PlayHubTab: React.FC<PlayHubTabProps> = ({
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 uppercase">
-                  Dành Cho Tân Thủ
+                  Tân Thủ
                 </span>
-                <span className="text-[10px] font-semibold text-emerald-400">Hướng Dẫn Từng Bước</span>
+                <span className="text-[10px] font-semibold text-emerald-400">3 Phút</span>
               </div>
               <h2 className="text-xl font-bold text-white group-hover:text-emerald-300 transition-colors">
-                Phòng Thí Nghiệm Tân Thủ
+                Thực Chiến Tân Thủ
               </h2>
-              <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                Làm quen với luật chơi, 5 khu vực bài trên sân đấu, quy tắc số oxi hóa, liên kết hóa học và nhận ngay bộ bài khởi đầu miễn phí.
+              <p className="text-xs text-slate-400 mt-1.5">
+                Triệu hồi • Úp bẫy • Dung hợp • Ghép chiêu
               </p>
             </div>
 
             <div className="flex items-center gap-2 text-xs text-emerald-300/80">
               <Sparkles className="w-4 h-4 text-emerald-400" />
-              <span>Nhận 500 Tokens + Bộ Bài Cơ Bản khi hoàn thành</span>
+              <span>+500 Tokens + Bộ Bài Cơ Bản</span>
             </div>
           </div>
 

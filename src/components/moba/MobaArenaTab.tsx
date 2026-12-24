@@ -1109,7 +1109,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
           <div className="flex-1">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono font-bold text-coral-reaction uppercase tracking-wider">
-                ⚡ PHẢN ỨNG HÓA HỌC KÍCH HOẠT TRONG GIAO TRANH
+                ⚡ PHẢN ỨNG HÓA HỌC
               </span>
               <button
                 onClick={() => setReactionAlert(null)}
@@ -1609,7 +1609,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
               <div className="flex items-center gap-2.5">
                 <span className="text-2xl">🎮</span>
                 <h3 className="font-bold text-base md:text-lg text-cyan-400 uppercase tracking-wide">
-                  HỆ THỐNG PHÍM TẮT & ĐIỀU KHIỂN CHIẾN THUẬT (MOBA)
+                  Phím Tắt &amp; Điều Khiển
                 </h3>
               </div>
               <button
@@ -1659,11 +1659,11 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
 
               <div className="bg-slate-900/90 p-3.5 rounded-xl border border-slate-800 space-y-2">
                 <h4 className="font-bold text-rose-300 flex items-center gap-1.5 text-xs uppercase tracking-wider">
-                  💡 CHỈ DẪN KHOA HỌC THỰC CHIẾN
+                  💡 MẸO CHIẾN ĐẤU
                 </h4>
                 <div className="text-slate-300 leading-relaxed font-sans space-y-1">
-                  <p>• <strong>Last-Hit Lính</strong>: Khi lính địch có HP dưới mức sát thương của bạn, thanh máu sẽ <strong>phát sáng vàng</strong> với mũi tên tam giác ngược. Đánh 1 đòn để nhận vàng kết liễu!</p>
-                  <p>• <strong>Phản Ứng Hóa Học</strong>: Tận dụng các nguyên tố đối nghịch (Axit + Bazơ, Kim loại kiềm + Nước) để bộc phát lượng sát thương cực đại.</p>
+                  <p>• <strong>Last-Hit Lính</strong>: Thanh máu lính sáng vàng → đánh đòn cuối nhận thêm vàng.</p>
+                  <p>• <strong>Phản Ứng</strong>: Kết hợp Axit–Bazơ hoặc Kiềm–Nước để bùng nổ sát thương.</p>
                 </div>
               </div>
             </div>
