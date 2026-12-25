@@ -9,6 +9,7 @@ import { MissionsTab } from '../missions/MissionsTab';
 import { BoosterShopTab } from '../shop/BoosterShopTab';
 import { EventsTab } from '../events/EventsTab';
 import { CurrencyValueGuide } from '../ui/CurrencyValueGuide';
+import type { GachaPackOpenSession } from '../../domain/gachaChoreography';
 import { sound } from '../../audio/soundEngine';
 import { Award, ShoppingBag, Flame, Gift, Sparkles, Palette } from 'lucide-react';
 
@@ -19,8 +20,10 @@ const CosmeticShopV4Tab = React.lazy(() =>
 export interface RewardsHubTabProps {
   profile: PlayerProfile;
   rustUser: PublicUser | null;
+  initialSubTab?: 'MISSIONS' | 'SHOP' | 'EVENTS';
   onUserChange: (user: PublicUser) => void;
   onUpdateProfile: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
+  onStartPackOpenSession: (session: GachaPackOpenSession) => void;
   onRequireAuth: () => void;
   onOpenGiftcode: () => void;
   onOpenDailyLogin: () => void;
@@ -30,14 +33,16 @@ export interface RewardsHubTabProps {
 export const RewardsHubTab: React.FC<RewardsHubTabProps> = ({
   profile,
   rustUser,
+  initialSubTab = 'MISSIONS',
   onUserChange,
   onUpdateProfile,
+  onStartPackOpenSession,
   onRequireAuth,
   onOpenGiftcode,
   onOpenDailyLogin,
   onNavigateCoreTab,
 }) => {
-  const [subTab, setSubTab] = useState<'MISSIONS' | 'SHOP' | 'EVENTS'>('MISSIONS');
+  const [subTab, setSubTab] = useState<'MISSIONS' | 'SHOP' | 'EVENTS'>(initialSubTab);
   const [shopMode, setShopMode] = useState<'PACKS' | 'COSMETICS'>('PACKS');
 
   const displayElc = rustUser ? rustUser.elc : profile.knowledgeTokens;
@@ -181,7 +186,11 @@ export const RewardsHubTab: React.FC<RewardsHubTabProps> = ({
           </div>
 
           {shopMode === 'PACKS' ? (
-            <BoosterShopTab profile={profile} onUpdateProfile={onUpdateProfile} />
+            <BoosterShopTab
+              profile={profile}
+              onUpdateProfile={onUpdateProfile}
+              onStartPackOpenSession={onStartPackOpenSession}
+            />
           ) : (
             <Suspense
               fallback={

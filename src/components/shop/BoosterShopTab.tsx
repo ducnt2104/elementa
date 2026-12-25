@@ -16,6 +16,8 @@ import { sound } from '../../audio/soundEngine';
 import { CardCraftingModal } from './CardCraftingModal';
 import { PackDetailModal } from './PackDetailModal';
 import { DailyMarketplaceSection } from './DailyMarketplaceSection';
+import { GachaPackOpenPage } from './GachaPackOpenPage';
+import type { GachaPackOpenSession } from '../../domain/gachaChoreography';
 import {
   ATM_CRAFTING_COSTS,
   ATM_RECYCLE_YIELDS,
@@ -842,14 +844,98 @@ export function rollBoosterPack(
   return rolled;
 }
 
+export type BoosterPackRollResult =
+  | {
+      ok: true;
+      session: GachaPackOpenSession;
+      nextKnowledgeTokens: number;
+      nextElementalShards: number;
+      nextHasClaimedFree10Pack: boolean;
+      nextCardCollection: Record<string, number>;
+    }
+  | { ok: false; error: string };
+
+/**
+ * Pure, atomic helper executing ELC validation, 1x/10x card rolling (with Foil slot #5 & Pity),
+ * and >3 duplicate ATM conversion so both initial pack open and "Mở Tiếp" stay 100% consistent.
+ */
+export function executeBoosterPackRoll(
+  subPack: BoosterSubPackDef,
+  count: 1 | 10,
+  isFreePull: boolean,
+  profile: Pick<
+    PlayerProfile,
+    'knowledgeTokens' | 'elementalShards' | 'hasClaimedFree10Pack' | 'cardCollection'
+  >,
+): BoosterPackRollResult {
+  const unitElc = UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_1X_ELC;
+  const tenPackElc = UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_10X_ELC;
+  const cost = isFreePull ? 0 : count === 1 ? unitElc : tenPackElc;
+
+  if (!isFreePull && profile.knowledgeTokens < cost) {
+    return {
+      ok: false,
+      error: `Không đủ ELC! Cần ${cost.toLocaleString('vi-VN')} ELC (Bạn đang có: ${profile.knowledgeTokens.toLocaleString('vi-VN')} ELC).`,
+    };
+  }
+
+  const allRolled: PlayableCardDef[] = [];
+  const numPacks = count === 1 ? 1 : 10;
+  for (let p = 0; p < numPacks; p++) {
+    allRolled.push(...rollBoosterPack(subPack, PLAYABLE_CARDS, p === 9 ? 9 : 0));
+  }
+
+  const nextCollection = { ...(profile.cardCollection || {}) };
+  let totalAtmGained = 0;
+  const duplicateIndices: number[] = [];
+  const duplicateAtmByIndex: Record<number, number> = {};
+
+  allRolled.forEach((card, idx) => {
+    const existing = nextCollection[card.id] || 0;
+    if (existing >= 3) {
+      const yieldAtm = SHARDS_PER_DUPLICATE_RARITY[card.rarity] || 4;
+      totalAtmGained += yieldAtm;
+      duplicateIndices.push(idx);
+      duplicateAtmByIndex[idx] = yieldAtm;
+    } else {
+      nextCollection[card.id] = existing + 1;
+    }
+  });
+
+  const session: GachaPackOpenSession = {
+    sessionId: Date.now() + Math.floor(Math.random() * 1000),
+    packId: subPack.id,
+    packName: subPack.name,
+    subPack,
+    pullCount: count,
+    costElc: cost,
+    cards: allRolled,
+    duplicateIndices,
+    duplicateAtmByIndex,
+    totalAtmGained,
+    isFreePull,
+  };
+
+  return {
+    ok: true,
+    session,
+    nextKnowledgeTokens: isFreePull ? profile.knowledgeTokens : profile.knowledgeTokens - cost,
+    nextElementalShards: (profile.elementalShards || 0) + totalAtmGained,
+    nextHasClaimedFree10Pack: isFreePull && count === 10 ? true : Boolean(profile.hasClaimedFree10Pack),
+    nextCardCollection: nextCollection,
+  };
+}
+
 interface BoosterShopTabProps {
   profile: PlayerProfile;
   onUpdateProfile: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
+  onStartPackOpenSession?: (session: GachaPackOpenSession) => void;
 }
 
 export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
   profile,
-  onUpdateProfile
+  onUpdateProfile,
+  onStartPackOpenSession,
 }) => {
   // Navigation & Category Filters
   const [activeCategory, setActiveCategory] = useState<PackCategoryType | 'ALL'>('ALL');
@@ -857,119 +943,42 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedBox, setSelectedBox] = useState<BoosterBoxDef | null>(null);
 
-  // Opening State
-  const [openingSubPack, setOpeningSubPack] = useState<BoosterSubPackDef | null>(null);
-  const [openedCards, setOpenedCards] = useState<PlayableCardDef[]>([]);
-  const [isOpeningAnimation, setIsOpeningAnimation] = useState<boolean>(false);
-  const [isStarterWelfarePull, setIsStarterWelfarePull] = useState<boolean>(false);
-  const [revealedIndices, setRevealedIndices] = useState<number[]>([]);
+  // Fallback local session if mounted standalone without App router handler
+  const [fallbackSession, setFallbackSession] = useState<GachaPackOpenSession | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [pullCount, setPullCount] = useState<1 | 10>(1);
   const [showCraftingModal, setShowCraftingModal] = useState<boolean>(false);
   const [inspectingPack, setInspectingPack] = useState<BoosterSubPackDef | null>(null);
 
-  // Duplicate Tracking
-  const [duplicateSummary, setDuplicateSummary] = useState<{
-    totalShardsGained: number;
-    duplicateIndices: number[];
-  }>({ totalShardsGained: 0, duplicateIndices: [] });
-
-  // Generate 5 cards for a single pack
-  const rollSinglePack = (subPack: BoosterSubPackDef): PlayableCardDef[] => {
-    return rollBoosterPack(subPack, PLAYABLE_CARDS);
-  };
-
-  // Buy and Open (Unified ELC Pack Pricing: 150 ELC / 1x, 1.350 ELC / 10x)
-  const handleExecutePull = (subPack: BoosterSubPackDef, count: 1 | 10, isFreeStarter: boolean = false) => {
-    const unitElc = UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_1X_ELC;
-    const tenPackElc = UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_10X_ELC;
-    let cost = 0;
-    if (isFreeStarter) {
-      cost = 0;
-    } else {
-      cost = count === 1 ? unitElc : tenPackElc;
-      if (profile.knowledgeTokens < cost) {
-        sound.playErrorFizzle();
-        setErrorMessage(
-          `Không đủ ELC! Cần ${cost.toLocaleString('vi-VN')} ELC (Bạn đang có: ${profile.knowledgeTokens.toLocaleString('vi-VN')} ELC).`,
-        );
-        setTimeout(() => setErrorMessage(null), 3500);
-        return;
-      }
+  // Buy and Open -> Navigates directly to AAA Full-Screen Route (/rewards/open)
+  const handleExecutePull = (
+    subPack: BoosterSubPackDef,
+    count: 1 | 10,
+    isFreeStarter: boolean = false,
+  ) => {
+    const rolled = executeBoosterPackRoll(subPack, count, isFreeStarter, profile);
+    if (!rolled.ok) {
+      sound.playErrorFizzle();
+      setErrorMessage(rolled.error);
+      setTimeout(() => setErrorMessage(null), 3500);
+      return;
     }
 
     sound.playCardSelect();
-    setOpeningSubPack(subPack);
-    setPullCount(count);
-    setIsStarterWelfarePull(isFreeStarter);
-    setIsOpeningAnimation(true);
-    setRevealedIndices([]);
 
-    // Roll all cards
-    const allRolled: PlayableCardDef[] = [];
-    const numPacks = count === 1 ? 1 : 10;
-    for (let p = 0; p < numPacks; p++) {
-      allRolled.push(...rollSinglePack(subPack));
+    // Persist immediately to Profile (preserving ELC deduction & inventory storage)
+    onUpdateProfile((prev) => ({
+      ...prev,
+      knowledgeTokens: rolled.nextKnowledgeTokens,
+      hasClaimedFree10Pack: rolled.nextHasClaimedFree10Pack,
+      elementalShards: rolled.nextElementalShards,
+      cardCollection: rolled.nextCardCollection,
+    }));
+
+    if (onStartPackOpenSession) {
+      onStartPackOpenSession(rolled.session);
+    } else {
+      setFallbackSession(rolled.session);
     }
-    setOpenedCards(allRolled);
-
-    // Compute Duplicate Compensation
-    const currentCollection = { ...(profile.cardCollection || {}) };
-    let shardsGained = 0;
-    const dupIndices: number[] = [];
-
-    allRolled.forEach((card, idx) => {
-      const existing = currentCollection[card.id] || 0;
-      if (existing >= 3) {
-        shardsGained += SHARDS_PER_DUPLICATE_RARITY[card.rarity] || 4;
-        dupIndices.push(idx);
-      } else {
-        currentCollection[card.id] = existing + 1;
-      }
-    });
-
-    setDuplicateSummary({
-      totalShardsGained: shardsGained,
-      duplicateIndices: dupIndices
-    });
-
-    // Persist immediately to Profile
-    onUpdateProfile((prev) => {
-      return {
-        ...prev,
-        knowledgeTokens: isFreeStarter ? prev.knowledgeTokens : prev.knowledgeTokens - cost,
-        hasClaimedFree10Pack: isFreeStarter ? true : prev.hasClaimedFree10Pack,
-        elementalShards: (prev.elementalShards || 0) + shardsGained,
-        cardCollection: currentCollection
-      };
-    });
-
-    // Opening animation
-    setTimeout(() => {
-      setIsOpeningAnimation(false);
-      sound.playVictory();
-    }, 1200);
-  };
-
-  const handleRevealCard = (index: number) => {
-    if (!revealedIndices.includes(index)) {
-      sound.playCardSelect();
-      setRevealedIndices(prev => [...prev, index]);
-    }
-  };
-
-  const handleRevealAll = () => {
-    sound.playExplosion();
-    const all = Array.from({ length: openedCards.length }, (_, i) => i);
-    setRevealedIndices(all);
-  };
-
-  const handleCloseOpening = () => {
-    sound.playUiClick();
-    setOpeningSubPack(null);
-    setOpenedCards([]);
-    setRevealedIndices([]);
-    setDuplicateSummary({ totalShardsGained: 0, duplicateIndices: [] });
   };
 
   // Filtered packs list
@@ -1375,126 +1384,27 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
         </div>
       )}
 
-      {/* Interactive Pack Opening Modal */}
-      {openingSubPack && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4 overflow-y-auto animate-fadeIn">
-          <div className="max-w-5xl w-full bg-navy border border-navy-light/80 rounded-2xl p-6 shadow-2xl flex flex-col gap-5 max-h-[90vh] overflow-y-auto">
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-navy-light/60 pb-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 font-mono text-[10px] font-bold">
-                    {pullCount === 1 ? '1 GÓI (5 LÁ)' : '10 GÓI (50 LÁ)'}
-                  </span>
-                  <h2 className="font-serif font-black text-xl text-ivory">
-                    {openingSubPack.name}
-                  </h2>
-                </div>
-                <p className="text-xs font-mono text-slate-400 mt-0.5">
-                  Chạm từng lá để lật hoặc bấm &quot;Mở Tất Cả&quot;.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleRevealAll}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-obsidian font-mono font-bold text-xs transition-all shadow"
-                >
-                  Mở Tất Cả ({openedCards.length})
-                </button>
-                <button
-                  onClick={handleCloseOpening}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-xs transition-all"
-                >
-                  Đóng
-                </button>
-              </div>
-            </div>
-
-            {/* Duplicate ATM Compensation Banner */}
-            {duplicateSummary.totalShardsGained > 0 && (
-              <div className="p-3 rounded-xl bg-cyan-950/70 border border-cyan-500/40 flex items-center justify-between text-xs font-mono text-cyan-300">
-                <div className="flex items-center gap-2">
-                  <Atom className="w-4 h-4 text-cyan-300" />
-                  <span>
-                    Quy đổi {duplicateSummary.duplicateIndices.length} lá bài trùng lặp (đã sở hữu &ge; 3 bản sao):
-                  </span>
-                </div>
-                <strong className="text-sm font-bold text-cyan-200">
-                  +{duplicateSummary.totalShardsGained.toLocaleString('vi-VN')} ATM
-                </strong>
-              </div>
-            )}
-
-            {/* Cards Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3.5 my-2">
-              {openedCards.map((card, idx) => {
-                const isRevealed = revealedIndices.includes(idx);
-                const isDuplicate = duplicateSummary.duplicateIndices.includes(idx);
-
-                return (
-                  <div
-                    key={`${card.id}_${idx}`}
-                    onClick={() => handleRevealCard(idx)}
-                    className="relative cursor-pointer group transition-all transform hover:scale-105"
-                  >
-                    {isRevealed ? (
-                      <div className="relative">
-                        <ChemicalCardView
-                          card={card}
-                          size="sm"
-                        />
-                        {isDuplicate && (
-                          <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400 text-cyan-200 text-[10px] font-mono font-bold">
-                            +{SHARDS_PER_DUPLICATE_RARITY[card.rarity] || 4} ATM
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="aspect-[5/7] rounded-xl bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 border-2 border-indigo-500/40 flex flex-col items-center justify-center p-3 shadow-lg group-hover:border-cyan-ion transition-all">
-                        <div className="w-10 h-10 rounded-full bg-indigo-900/60 flex items-center justify-center text-cyan-300 border border-indigo-400/40 mb-2">
-                          <Atom className="w-5 h-5 animate-spin" />
-                        </div>
-                        <span className="text-[10px] font-mono font-bold text-slate-400 text-center uppercase tracking-wider">
-                          Lá Bài #{idx + 1}
-                        </span>
-                        <span className="text-[9px] font-mono text-cyan-400 mt-1">
-                          (Click để mở)
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Modal Bottom Actions */}
-            <div className="flex items-center justify-between border-t border-navy-light/60 pt-3">
-              <span className="text-xs font-mono text-slate-400">
-                Đã lật: {revealedIndices.length} / {openedCards.length} lá bài
-              </span>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => handleExecutePull(openingSubPack, pullCount, false)}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-700 hover:from-fuchsia-500 hover:to-purple-600 text-white font-mono text-xs font-bold transition-all shadow"
-                >
-                  Mở Tiếp (
-                  {pullCount === 1
-                    ? `${UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_1X_ELC} ELC`
-                    : `${UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_10X_ELC.toLocaleString('vi-VN')} ELC`}
-                  )
-                </button>
-                <button
-                  onClick={handleCloseOpening}
-                  className="px-4 py-2 rounded-xl bg-cyan-ion text-obsidian font-mono text-xs font-bold transition-all shadow-md shadow-cyan-ion/20 hover:brightness-110"
-                >
-                  Hoàn Tất & Thu Thập
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* Standalone Fallback Full-Screen AAA Gacha Stage (normally routed via /rewards/open in App.tsx) */}
+      {fallbackSession && (
+        <GachaPackOpenPage
+          session={fallbackSession}
+          elcBalance={profile.knowledgeTokens}
+          atmBalance={profile.elementalShards || 0}
+          onOpenNextPack={(cur) => {
+            const rolled = executeBoosterPackRoll(cur.subPack, cur.pullCount, false, profile);
+            if (!rolled.ok) return { ok: false, error: rolled.error };
+            onUpdateProfile((prev) => ({
+              ...prev,
+              knowledgeTokens: rolled.nextKnowledgeTokens,
+              hasClaimedFree10Pack: rolled.nextHasClaimedFree10Pack,
+              elementalShards: rolled.nextElementalShards,
+              cardCollection: rolled.nextCardCollection,
+            }));
+            setFallbackSession(rolled.session);
+            return { ok: true, nextSession: rolled.session };
+          }}
+          onCompleteAndReturn={() => setFallbackSession(null)}
+        />
       )}
 
       {/* Card Crafting & Duplicate Disenchant Chamber */}

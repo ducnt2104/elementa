@@ -26,6 +26,9 @@ import {
 import { MobaArenaTab } from './components/moba/MobaArenaTab';
 import { MobaDebriefModal, MobaPersistedRewards } from './components/moba/MobaDebriefModal';
 import { DailyLoginModal } from './components/rewards/DailyLoginModal';
+import { GachaPackOpenPage } from './components/shop/GachaPackOpenPage';
+import { executeBoosterPackRoll } from './components/shop/BoosterShopTab';
+import type { GachaPackOpenSession } from './domain/gachaChoreography';
 import { CommandPaletteModal } from './components/ui/CommandPaletteModal';
 import { ShortcutsCheatSheetModal } from './components/ui/ShortcutsCheatSheetModal';
 import { QuickControlsDock } from './components/ui/QuickControlsDock';
@@ -79,6 +82,9 @@ function resolveRouteFromPathname(pathname: string): { tab: CoreRouteTab; needsR
   if (clean === '/play') return { tab: 'PLAY', needsRedirect: false };
   if (clean === '/deck') return { tab: 'DECK', needsRedirect: false };
   if (clean === '/rewards') return { tab: 'REWARDS', needsRedirect: false };
+  if (clean === '/rewards/open' || clean === '/gacha/open') {
+    return { tab: 'REWARDS', needsRedirect: true };
+  }
   if (clean === '/codex') return { tab: 'CODEX', needsRedirect: false };
   if (clean === '/admin' || clean.startsWith('/admin/')) {
     return { tab: 'ADMIN', needsRedirect: clean !== '/admin' };
@@ -167,12 +173,14 @@ export const App: React.FC = () => {
     return resolveRouteFromPathname(window.location.pathname).tab;
   });
 
-  // Active Match Overlay State (`null` when in Lobby/Tabs)
+  // Active Match & Dedicated Full-Screen Pack Opening Route (/rewards/open)
   const [activeMatch, setActiveMatch] = useState<
     | { game: 'TCG'; subMode: TcgSubMode; towerFloor: number; matchKey: number }
     | { game: 'MOBA'; subMode: MobaSubMode; heroId: string; matchKey: number }
     | null
   >(null);
+  const [packOpenSession, setPackOpenSession] = useState<GachaPackOpenSession | null>(null);
+  const [rewardsInitialSubTab, setRewardsInitialSubTab] = useState<'MISSIONS' | 'SHOP' | 'EVENTS'>('MISSIONS');
 
   const [selectedHeroId, setSelectedHeroId] = useState<string>('hero_na_brawler');
   const [profile, setProfile] = useState<PlayerProfile>(() => GameStorage.loadProfile());
@@ -214,12 +222,13 @@ export const App: React.FC = () => {
   const [mobaRewards, setMobaRewards] = useState<MobaPersistedRewards | null>(null);
   const [savingMobaRewards, setSavingMobaRewards] = useState<boolean>(false);
 
-  const isInActiveMatch = activeMatch !== null;
+  const isInActiveMatch = activeMatch !== null || packOpenSession !== null;
   const isAdmin = rustUser?.role === 'admin' || rustUser?.role === 'super_admin';
 
   // Navigate cleanly & sync URL path
   const navigateToTab = useCallback((tab: CoreRouteTab, replace = false) => {
     setActiveMatch(null);
+    setPackOpenSession(null);
     setActiveTab(tab);
     if (typeof window !== 'undefined') {
       const targetPath = ROUTE_PATHS[tab];
@@ -231,6 +240,26 @@ export const App: React.FC = () => {
         }
       }
       window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  // Enter dedicated full-screen Gacha route (/rewards/open)
+  const handleStartPackOpenSession = useCallback((session: GachaPackOpenSession) => {
+    setActiveMatch(null);
+    setActiveTab('REWARDS');
+    setRewardsInitialSubTab('SHOP');
+    setPackOpenSession(session);
+    if (typeof window !== 'undefined') {
+      window.history.pushState({ gachaSessionId: session.sessionId }, '', '/rewards/open');
+    }
+  }, []);
+
+  const handleCompletePackOpen = useCallback(() => {
+    setPackOpenSession(null);
+    setRewardsInitialSubTab('SHOP');
+    setActiveTab('REWARDS');
+    if (typeof window !== 'undefined' && window.location.pathname !== '/rewards') {
+      window.history.pushState({}, '', '/rewards');
     }
   }, []);
 
@@ -246,6 +275,7 @@ export const App: React.FC = () => {
     const onPopState = () => {
       const resolved = resolveRouteFromPathname(window.location.pathname);
       setActiveMatch(null);
+      setPackOpenSession(null);
       setActiveTab(resolved.tab);
       if (resolved.needsRedirect) {
         window.history.replaceState({}, '', ROUTE_PATHS[resolved.tab]);
@@ -409,6 +439,39 @@ export const App: React.FC = () => {
       return next;
     });
   }, []);
+
+  // Seamlessly roll next pack directly on /rewards/open without leaving the full-screen stage
+  const handleOpenNextPackFromStage = useCallback(
+    (
+      currentSession: GachaPackOpenSession,
+    ): { ok: true; nextSession: GachaPackOpenSession } | { ok: false; error: string } => {
+      const liveProfile: PlayerProfile = {
+        ...profile,
+        knowledgeTokens: rustUser ? rustUser.elc : profile.knowledgeTokens,
+        elementalShards: rustUser ? rustUser.atm : (profile.elementalShards || 0),
+      };
+      const rolled = executeBoosterPackRoll(
+        currentSession.subPack,
+        currentSession.pullCount,
+        false,
+        liveProfile,
+      );
+      if (!rolled.ok) {
+        return { ok: false, error: rolled.error };
+      }
+
+      updateProfile((prev) => ({
+        ...prev,
+        knowledgeTokens: rolled.nextKnowledgeTokens,
+        elementalShards: rolled.nextElementalShards,
+        hasClaimedFree10Pack: rolled.nextHasClaimedFree10Pack,
+        cardCollection: rolled.nextCardCollection,
+      }));
+      setPackOpenSession(rolled.session);
+      return { ok: true, nextSession: rolled.session };
+    },
+    [profile, rustUser, updateProfile],
+  );
 
   const handleDismissOrCompleteTutorial = useCallback(() => {
     // 1. Immediately close modal & persist local per-user done flag
@@ -932,7 +995,15 @@ export const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 w-full flex flex-col">
-        {activeMatch?.game === 'TCG' ? (
+        {packOpenSession ? (
+          <GachaPackOpenPage
+            session={packOpenSession}
+            elcBalance={rustUser ? rustUser.elc : profile.knowledgeTokens}
+            atmBalance={rustUser ? rustUser.atm : (profile.elementalShards || 0)}
+            onOpenNextPack={handleOpenNextPackFromStage}
+            onCompleteAndReturn={handleCompletePackOpen}
+          />
+        ) : activeMatch?.game === 'TCG' ? (
           <SimplifiedTcgArena
             key={`tcg-${activeMatch.matchKey}`}
             mode={activeMatch.subMode}
@@ -977,11 +1048,13 @@ export const App: React.FC = () => {
           <RewardsHubTab
             profile={profile}
             rustUser={rustUser}
+            initialSubTab={rewardsInitialSubTab}
             onUserChange={(u) => {
               setRustUser(u);
               syncProfileWalletFromUser(u);
             }}
             onUpdateProfile={updateProfile}
+            onStartPackOpenSession={handleStartPackOpenSession}
             onRequireAuth={() => setShowAuthModal(true)}
             onOpenGiftcode={() => {
               setInboxInitialTab('giftcode');
@@ -1052,7 +1125,7 @@ export const App: React.FC = () => {
 
       {/* Always-Accessible Quick Controls Dock + Instant Shortcut Visual Feedback Pill */}
       <QuickControlsDock
-        hideDockButtons={activeMatch?.game === 'MOBA'}
+        hideDockButtons={activeMatch?.game === 'MOBA' || packOpenSession !== null}
         isSpacePanReady={isGlobalSpacePan && !isInActiveMatch}
       />
 
