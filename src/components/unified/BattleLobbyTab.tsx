@@ -8,6 +8,18 @@ import type { PublicUser } from '../../services/rustApiClient';
 import { HEROES_CATALOG } from '../../game/data/heroesData';
 import { sound } from '../../audio/soundEngine';
 import {
+  applyComboPreset,
+  BUILTIN_COMBO_PRESETS,
+  getActiveComboLoadout,
+  subscribeComboLoadout,
+  type ComboLoadout,
+} from '../../vfx/loadoutPresets';
+import { PHASE2_SKINS_54 } from '../../data/phase2/skinsCatalog50';
+import { PHASE2_CARDBACKS_54 } from '../../data/phase2/arenasAndCardBacks50';
+import { applyPhase2Theme } from '../../data/phase2/themesCatalog50';
+import { adaptiveAudio } from '../../vfx/soundManagerV4';
+import { triggerGlobalSystemVfx } from '../vfx/GlobalSystemVfxLayer';
+import {
   Swords,
   Flame,
   Play,
@@ -20,6 +32,7 @@ import {
   Atom,
   Sparkles,
   Layers,
+  Gauge,
 } from 'lucide-react';
 
 export type TcgSubMode = 'NORMAL' | 'TOWER' | 'RANKED';
@@ -41,6 +54,8 @@ export interface BattleLobbyTabProps {
   onLaunchMatch: (req: LobbyLaunchRequest) => void;
   onNavigateDeck: () => void;
   onNavigateRewards: () => void;
+  onOpenGraphics?: () => void;
+  onOpenVfxVault?: () => void;
 }
 
 export const BattleLobbyTab: React.FC<BattleLobbyTabProps> = ({
@@ -51,6 +66,8 @@ export const BattleLobbyTab: React.FC<BattleLobbyTabProps> = ({
   onLaunchMatch,
   onNavigateDeck,
   onNavigateRewards,
+  onOpenGraphics,
+  onOpenVfxVault,
 }) => {
   const [focusedGame, setFocusedGame] = useState<'TCG' | 'MOBA'>('TCG');
   const [tcgSubMode, setTcgSubMode] = useState<TcgSubMode>('NORMAL');
@@ -58,6 +75,21 @@ export const BattleLobbyTab: React.FC<BattleLobbyTabProps> = ({
     Math.min(15, Math.max(1, rustUser?.tower_floor ?? 1)),
   );
   const [mobaSubMode, setMobaSubMode] = useState<MobaSubMode>('QUICK_3MIN');
+  const [loadout, setLoadout] = useState<ComboLoadout>(() => getActiveComboLoadout());
+  const [stageTilt, setStageTilt] = useState({ rx: 0, ry: 0 });
+
+  React.useEffect(() => {
+    return subscribeComboLoadout((l) => setLoadout(l));
+  }, []);
+
+  const equippedSkin = useMemo(
+    () => PHASE2_SKINS_54.find((s) => s.id === loadout.heroSkinId) ?? PHASE2_SKINS_54[0],
+    [loadout.heroSkinId],
+  );
+  const equippedCardBack = useMemo(
+    () => PHASE2_CARDBACKS_54.find((c) => c.id === loadout.cardBackId) ?? PHASE2_CARDBACKS_54[0],
+    [loadout.cardBackId],
+  );
 
   const unlockedHeroSet = useMemo(() => {
     const base = new Set<string>(
@@ -140,6 +172,82 @@ export const BattleLobbyTab: React.FC<BattleLobbyTabProps> = ({
             </p>
           </div>
 
+          {/* INTERACTIVE 3D/2.5D CENTRAL HERO & SIGNATURE CARD SHOWCASE STAGE */}
+          <div
+            onMouseMove={(e) => {
+              const rect = e.currentTarget.getBoundingClientRect();
+              const nx = (e.clientX - rect.left) / rect.width - 0.5;
+              const ny = (e.clientY - rect.top) / rect.height - 0.5;
+              setStageTilt({ rx: -ny * 16, ry: nx * 20 });
+            }}
+            onMouseLeave={() => setStageTilt({ rx: 0, ry: 0 })}
+            onClick={(e) => {
+              sound.playUiClick();
+              triggerGlobalSystemVfx(equippedSkin.skillVfxId, e.clientX, e.clientY, 1.05);
+            }}
+            title="Di chuột xoay 3D · Click để thử hiệu ứng kỹ năng trang bị!"
+            className="relative flex-1 min-w-[260px] max-w-[360px] h-[205px] rounded-2xl border border-slate-700/80 overflow-hidden cursor-pointer select-none flex items-center justify-center mx-auto lg:mx-0"
+            style={{
+              background: `radial-gradient(circle at 50% 45%, ${equippedSkin.accentHex}33 0%, #050814 72%)`,
+              boxShadow: `inset 0 0 42px ${equippedSkin.accentHex}26`,
+            }}
+          >
+            {/* Rotating Atomic & Draconic Rings */}
+            <div
+              className="pointer-events-none absolute w-44 h-44 rounded-full border border-dashed opacity-45 animate-spin"
+              style={{ borderColor: equippedSkin.accentHex, animationDuration: '16s' }}
+            />
+            <div
+              className="pointer-events-none absolute w-56 h-56 rounded-full border opacity-25 animate-spin"
+              style={{
+                borderColor: equippedSkin.secondaryHex,
+                animationDuration: '24s',
+                animationDirection: 'reverse',
+              }}
+            />
+
+            {/* 3D Tilt Centerpiece: Equipped Hero Skin + Signature Card Back */}
+            <div
+              className="relative z-10 flex items-center gap-4 transition-transform duration-150 ease-out px-4"
+              style={{
+                transform: `perspective(850px) rotateX(${stageTilt.rx}deg) rotateY(${stageTilt.ry}deg)`,
+              }}
+            >
+              <div
+                className="w-24 h-24 rounded-2xl border-2 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center shadow-2xl shrink-0"
+                style={{
+                  borderColor: equippedSkin.accentHex,
+                  boxShadow: `0 0 28px ${equippedSkin.accentHex}55`,
+                }}
+              >
+                <span className="text-3xl font-black" style={{ color: equippedSkin.accentHex }}>
+                  {equippedSkin.heroSymbol}
+                </span>
+                <span className="text-[11px] font-extrabold text-amber-200">
+                  Bậc {equippedSkin.tierBadge}
+                </span>
+              </div>
+
+              <div
+                className="w-20 h-28 rounded-xl border-2 flex flex-col items-center justify-center shadow-2xl shrink-0"
+                style={{
+                  background: equippedCardBack.gradientCss,
+                  borderColor: equippedCardBack.accentHex,
+                }}
+              >
+                <span className="text-2xl">{equippedCardBack.emblemSymbol}</span>
+                <span className="text-[9px] font-extrabold uppercase tracking-wider text-white/85 mt-1">
+                  3D FOIL
+                </span>
+              </div>
+            </div>
+
+            <div className="pointer-events-none absolute bottom-2 inset-x-3 flex items-center justify-between text-[11px] font-bold">
+              <span className="text-white truncate max-w-[180px]">{equippedSkin.nameVi}</span>
+              <span className="text-cyan-300 shrink-0">Click thử VFX ✨</span>
+            </div>
+          </div>
+
           {/* Most Prominent Quick Play CTA on Screen */}
           <div className="flex flex-col items-stretch sm:items-end gap-2.5 shrink-0">
             <button
@@ -154,7 +262,67 @@ export const BattleLobbyTab: React.FC<BattleLobbyTabProps> = ({
             <span className="text-sm text-slate-300 font-medium text-center sm:text-right">
               {quickPlayLabel}
             </span>
+            <div className="flex items-center justify-center sm:justify-end gap-2 pt-1">
+              {onOpenGraphics && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playUiClick();
+                    onOpenGraphics();
+                  }}
+                  className="min-h-[38px] px-3 rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-slate-700 text-emerald-300 text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+                >
+                  <Gauge className="w-4 h-4" /> Đồ Họa 4 Mức
+                </button>
+              )}
+              {onOpenVfxVault && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playUiClick();
+                    onOpenVfxVault();
+                  }}
+                  className="min-h-[38px] px-3 rounded-xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 border border-fuchsia-400/50 text-fuchsia-200 text-xs font-extrabold inline-flex items-center gap-1.5 transition"
+                >
+                  <Sparkles className="w-4 h-4" /> Kho 530+ VFX
+                </button>
+              )}
+            </div>
           </div>
+        </div>
+
+        {/* 1-Click Combo Loadout Preset Strip */}
+        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800/80">
+          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-400 mr-1">
+            Combo Loadout 1-Click:
+          </span>
+          {BUILTIN_COMBO_PRESETS.map((preset) => {
+            const active = loadout.id === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={(e) => {
+                  sound.playUiClick();
+                  applyComboPreset(preset);
+                  applyPhase2Theme(preset.themeId);
+                  adaptiveAudio.setLobbyTrack(preset.bgmId, false);
+                  triggerGlobalSystemVfx(preset.explosionFxId, e.clientX, e.clientY, 0.9);
+                }}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1.5 transition ${
+                  active
+                    ? 'bg-white text-slate-950 border-white shadow'
+                    : 'bg-slate-950/80 text-slate-300 border-slate-700 hover:border-slate-500 hover:text-white'
+                }`}
+              >
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: preset.accentHex }}
+                />
+                <span>{preset.nameVi}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Compact Status Strip */}

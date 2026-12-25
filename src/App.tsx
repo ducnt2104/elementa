@@ -59,7 +59,12 @@ import { rustApiClient, type PublicUser } from './services/rustApiClient';
 import { wsClient } from './services/wsClient';
 import { initWasm } from './services/wasmBridge';
 import { restorePersistedTheme } from './vfx/themeRegistry';
+import { restorePersistedPhase2Theme } from './data/phase2/themesCatalog50';
 import { soundManagerV4, adaptiveAudio } from './vfx/soundManagerV4';
+import { GlobalSystemVfxLayer } from './components/vfx/GlobalSystemVfxLayer';
+import { MiniMusicPlayerWidget } from './components/vfx/MiniMusicPlayerWidget';
+import { GraphicsControlModal } from './components/vfx/GraphicsControlModal';
+import { VfxVaultModal } from './components/vfx/VfxVaultModal';
 import { Megaphone, ShieldAlert, X } from 'lucide-react';
 
 const AdminConsoleTab = React.lazy(() =>
@@ -237,6 +242,8 @@ export const App: React.FC = () => {
   const [showDailyLogin, setShowDailyLogin] = useState<boolean>(false);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+  const [showGraphicsModal, setShowGraphicsModal] = useState<boolean>(false);
+  const [showVfxVaultModal, setShowVfxVaultModal] = useState<boolean>(false);
   const [codexFocusElementZ, setCodexFocusElementZ] = useState<number | null>(null);
   const [uiZoomScale, setUiZoomScale] = useState<number>(1);
   const [isGlobalSpacePan, setIsGlobalSpacePan] = useState<boolean>(false);
@@ -323,6 +330,11 @@ export const App: React.FC = () => {
       setReconnectingMatchLabel(null);
     }, 420);
     return () => window.clearTimeout(hideId);
+  }, []);
+
+  // Restore persisted Phase 2 System UI Theme on boot
+  useEffect(() => {
+    restorePersistedPhase2Theme();
   }, []);
 
   // Gentle beforeunload guard while in an active match (prevents accidental tab close)
@@ -1062,6 +1074,7 @@ export const App: React.FC = () => {
         openTutorial={() => setShowOnboarding(true)}
         openShortcuts={() => setShowShortcutsModal(true)}
         openCommandPalette={() => setShowCommandPalette(true)}
+        openGraphics={() => setShowGraphicsModal(true)}
         openInbox={() => {
           setInboxInitialTab('inbox');
           setShowInboxModal(true);
@@ -1118,6 +1131,8 @@ export const App: React.FC = () => {
             onLaunchMatch={handleLaunchMatch}
             onNavigateDeck={() => navigateToTab('DECK')}
             onNavigateRewards={() => navigateToTab('REWARDS')}
+            onOpenGraphics={() => setShowGraphicsModal(true)}
+            onOpenVfxVault={() => setShowVfxVaultModal(true)}
           />
         ) : activeTab === 'DECK' ? (
           <DeckAndHeroesTab
@@ -1148,6 +1163,7 @@ export const App: React.FC = () => {
               setShowInboxModal(true);
             }}
             onOpenDailyLogin={() => setShowDailyLogin(true)}
+            onOpenVfxVault={() => setShowVfxVaultModal(true)}
             onNavigateCoreTab={(t) => navigateToTab(t)}
           />
         ) : activeTab === 'CODEX' ? (
@@ -1205,9 +1221,19 @@ export const App: React.FC = () => {
       <Footer
         hidden={isInActiveMatch}
         onOpenRookieGuide={() => setShowOnboarding(true)}
-        onOpenAudioVfx={() => {}}
+        onOpenAudioVfx={() => setShowGraphicsModal(true)}
         onOpenControlsEditor={() => setShowShortcutsModal(true)}
         onNavigateCodex={() => navigateToTab('CODEX')}
+      />
+
+      {/* Phase 2 System-Wide 60-120FPS VFX Layer + Scientific Breakthrough Cut-In */}
+      <GlobalSystemVfxLayer disabled={activeMatch?.game === 'MOBA'} />
+
+      {/* Phase 2 Floating Collapsible 54-Track BGM Mini Player (bottom-left, hidden in combat) */}
+      <MiniMusicPlayerWidget
+        hidden={isInActiveMatch}
+        onOpenGraphics={() => setShowGraphicsModal(true)}
+        onOpenVfxVault={() => setShowVfxVaultModal(true)}
       />
 
       {/* Anti-F5 Auto-Reconnect Overlay (< 450ms) */}
@@ -1266,6 +1292,17 @@ export const App: React.FC = () => {
         isOpen={showShortcutsModal}
         onClose={() => setShowShortcutsModal(false)}
         onOpenOnboarding={() => setShowOnboarding(true)}
+      />
+
+      <GraphicsControlModal
+        isOpen={showGraphicsModal}
+        onClose={() => setShowGraphicsModal(false)}
+        onOpenVfxVault={() => setShowVfxVaultModal(true)}
+      />
+
+      <VfxVaultModal
+        isOpen={showVfxVaultModal}
+        onClose={() => setShowVfxVaultModal(false)}
       />
 
       <OnboardingModal

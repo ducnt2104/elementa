@@ -5,6 +5,7 @@
 
 import { rustApiClient } from '../services/rustApiClient';
 import type { CardRarity } from '../services/wasmBridge';
+import { PHASE2_BGM_54, type Phase2BgmTrack } from '../data/phase2/bgmCatalog50';
 
 export type AdaptiveAudioContext =
   | 'lobby'
@@ -526,6 +527,10 @@ export class SoundManagerV4 {
 
   private settings: AudioSettingsV4 = loadSettings();
   private currentContext: AdaptiveAudioContext | null = null;
+  private adaptiveBattleEnabled = true;
+  private bgmLoopEnabled = true;
+  private bgmPaused = false;
+  private lastBeatTs = 0;
   private bgmStep = 0;
   private bgmTimer: ReturnType<typeof setInterval> | null = null;
   private crossfadeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -613,19 +618,95 @@ export class SoundManagerV4 {
     this.notify();
   }
 
+  public getAllBgmTracks(): readonly Phase2BgmTrack[] {
+    return PHASE2_BGM_54;
+  }
+
+  public isBgmPlaying(): boolean {
+    return !this.bgmPaused && !this.settings.muted && (this.bgmTimer !== null || this.activeFileAudio !== null);
+  }
+
+  public isAdaptiveBattleEnabled(): boolean {
+    return this.adaptiveBattleEnabled;
+  }
+
+  public setAdaptiveBattleEnabled(enabled: boolean): void {
+    this.adaptiveBattleEnabled = enabled;
+    this.notify();
+  }
+
+  public isBgmLoopEnabled(): boolean {
+    return this.bgmLoopEnabled;
+  }
+
+  public setBgmLoopEnabled(enabled: boolean): void {
+    this.bgmLoopEnabled = enabled;
+    this.notify();
+  }
+
+  /** Lightweight beat pulse (0..1) synced to current polyphonic synth beat for Audio-Reactive UI. */
+  public getAudioReactivePulse(): number {
+    if (!this.isBgmPlaying() || this.lastBeatTs === 0) return 0;
+    const age = performance.now() - this.lastBeatTs;
+    return Math.max(0, Math.min(1, 1 - age / 340));
+  }
+
+  public toggleBgmPlayPause(): boolean {
+    this.unlock();
+    if (this.isBgmPlaying()) {
+      this.bgmPaused = true;
+      this.clearSynthTimer();
+      if (this.activeFileAudio) {
+        try {
+          this.activeFileAudio.pause();
+        } catch {
+          // ignore
+        }
+      }
+      this.notifyContext();
+      return false;
+    }
+    this.bgmPaused = false;
+    if (this.settings.muted) {
+      this.settings.muted = false;
+      this.notify();
+    }
+    this.setContext(this.currentContext ?? 'lobby', true);
+    return true;
+  }
+
+  public nextBgmTrack(): Phase2BgmTrack {
+    const idx = PHASE2_BGM_54.findIndex((t) => t.id === this.settings.lobbyTrackId);
+    const next = PHASE2_BGM_54[(idx + 1 + PHASE2_BGM_54.length) % PHASE2_BGM_54.length];
+    this.setLobbyTrack(next.id, true);
+    return next;
+  }
+
+  public prevBgmTrack(): Phase2BgmTrack {
+    const idx = PHASE2_BGM_54.findIndex((t) => t.id === this.settings.lobbyTrackId);
+    const prev = PHASE2_BGM_54[(idx - 1 + PHASE2_BGM_54.length) % PHASE2_BGM_54.length];
+    this.setLobbyTrack(prev.id, true);
+    return prev;
+  }
+
   public setLobbyTrack(trackId: string, autoPlay = true): void {
-    const found = LOBBY_BGM_TRACKS.find((t) => t.id === trackId || t.shopItemId === trackId);
+    const found =
+      PHASE2_BGM_54.find((t) => t.id === trackId || t.shopItemId === trackId) ??
+      LOBBY_BGM_TRACKS.find((t) => t.id === trackId || t.shopItemId === trackId);
     if (!found) return;
     this.settings.lobbyTrackId = found.id;
+    this.bgmPaused = false;
     this.notify();
-    if (autoPlay && (this.currentContext === 'lobby' || this.currentContext === null)) {
+    if (autoPlay) {
       this.setContext('lobby', true);
     }
   }
 
   public getLobbyTrack(): LobbyBgmTrackDef {
     return (
-      LOBBY_BGM_TRACKS.find((t) => t.id === this.settings.lobbyTrackId) ?? LOBBY_BGM_TRACKS[0]
+      PHASE2_BGM_54.find((t) => t.id === this.settings.lobbyTrackId) ??
+      LOBBY_BGM_TRACKS.find((t) => t.id === this.settings.lobbyTrackId) ??
+      PHASE2_BGM_54[0]
     );
   }
 
@@ -848,6 +929,9 @@ export class SoundManagerV4 {
 
     const baseProfile = CONTEXT_PROFILES[context];
     const lobbyTrack = context === 'lobby' ? this.getLobbyTrack() : null;
+    const phase2Track = lobbyTrack
+      ? PHASE2_BGM_54.find((t) => t.id === lobbyTrack.id) ?? null
+      : null;
     const profile: ContextMusicProfile = lobbyTrack
       ? {
           ...baseProfile,
@@ -857,6 +941,7 @@ export class SoundManagerV4 {
           arpHz: lobbyTrack.arpHz,
           leadWave: lobbyTrack.leadWave,
           filterHz: lobbyTrack.filterHz,
+          hasDrums: phase2Track ? phase2Track.hasDrums : baseProfile.hasDrums,
         }
       : baseProfile;
 
@@ -877,6 +962,13 @@ export class SoundManagerV4 {
 
       const now = this.ctx.currentTime;
       const step = this.bgmStep++;
+      if (step % 2 === 0 && typeof performance !== 'undefined') {
+        this.lastBeatTs = performance.now();
+      }
+      if (!this.bgmLoopEnabled && context === 'lobby' && step > 0 && step % 64 === 0) {
+        this.nextBgmTrack();
+        return;
+      }
       const stepSec = stepMs / 1000;
       const dest = this.bgmCrossfadeGain;
 
@@ -998,6 +1090,7 @@ export class SoundManagerV4 {
     opponentLp: number;
     bossSummoned?: boolean;
   }): void {
+    if (!this.adaptiveBattleEnabled) return;
     const isClimax =
       state.bossSummoned ||
       (state.playerLp > 0 && state.playerLp < 2500) ||
@@ -1007,6 +1100,7 @@ export class SoundManagerV4 {
 
   /** Automatic MOBA combat adaptive switcher (teamfight or Nexus assault -> moba_climax). */
   public setMobaState(state: { inTeamfight?: boolean; nexusUnderAttack?: boolean }): void {
+    if (!this.adaptiveBattleEnabled) return;
     const isClimax = Boolean(state.inTeamfight || state.nexusUnderAttack);
     this.setContext(isClimax ? 'moba_climax' : 'moba_normal');
   }

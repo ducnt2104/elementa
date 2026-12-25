@@ -16,6 +16,7 @@ import {
   Bell,
   BookOpen,
   Coins,
+  Gauge,
   HelpCircle,
   Keyboard,
   Layers,
@@ -70,6 +71,7 @@ export interface NavbarProps {
   openTutorial: () => void;
   openShortcuts?: () => void;
   openCommandPalette?: () => void;
+  openGraphics?: () => void;
   openInbox: () => void;
   openAuth: () => void;
 }
@@ -200,6 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   openTutorial,
   openShortcuts,
   openCommandPalette,
+  openGraphics,
   openInbox,
   openAuth,
 }) => {
@@ -413,6 +416,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <Volume2 className="w-5 h-5 text-cyan-300" />
               )}
             </button>
+
+            {/* Graphics & 530+ VFX Control Center */}
+            {openGraphics && (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playUiClick();
+                  openGraphics();
+                }}
+                aria-label="Cài đặt đồ họa và 530+ VFX"
+                data-ux-tip="Đồ Họa 4 Mức & 530+ VFX"
+                data-ux-tip-pos="bottom"
+                title="Trung tâm Đồ Họa 4 Mức & Kho 530+ VFX"
+                className="hidden md:flex min-w-[40px] xl:min-w-[44px] min-h-[44px] items-center justify-center rounded-xl border border-slate-700 bg-slate-900/90 text-emerald-300 hover:text-emerald-200 hover:border-emerald-400/60 transition shrink-0"
+              >
+                <Gauge className="w-5 h-5" />
+              </button>
+            )}
 
             {/* Shortcuts Cheat Sheet & Help (?) */}
             <button

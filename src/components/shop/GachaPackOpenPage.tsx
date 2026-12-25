@@ -146,6 +146,11 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
   const [cameraShake, setCameraShake] = useState<boolean>(false);
   const [revealedSet, setRevealedSet] = useState<Set<number>>(() => new Set());
   const [chargingSet, setChargingSet] = useState<Set<number>>(() => new Set());
+  const [fakeoutStage, setFakeoutStage] = useState<{
+    cardIdx: number;
+    tier: 'BLUE_CRACK' | 'VIOLET_SURGE' | 'GOLD_SHATTER';
+    finalLabel: string;
+  } | null>(null);
   const [batchIndex, setBatchIndex] = useState<number>(0);
   const [showFullSummary, setShowFullSummary] = useState<boolean>(false);
   const [sfxMuted, setSfxMuted] = useState<boolean>(false);
@@ -262,6 +267,7 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
     setCameraShake(false);
     setRevealedSet(new Set());
     setChargingSet(new Set());
+    setFakeoutStage(null);
     setBatchIndex(0);
     setShowFullSummary(false);
     setInspectCard(null);
@@ -295,29 +301,71 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
       const fxY = screenY ?? window.innerHeight * 0.48;
 
       if (isHighDramaRarity(card.rarity)) {
-        // Dramatic 0.21s freeze + micro-shake + Genshin lightning pillar before 180deg reveal
+        // 3-Stage Surprise Fake-Out Upgrade (Blue Crystal Cracks -> Violet Surge -> Golden Lightning Shatter!)
         setChargingSet((prev) => {
           const next = new Set(prev);
           next.add(cardIdx);
           return next;
         });
-        sound.playFakeoutShatter();
-        vfxRef.current?.triggerCardRevealBurst(fxX, fxY, card.rarity);
 
-        schedule(() => {
-          setChargingSet((prev) => {
-            const next = new Set(prev);
-            next.delete(cardIdx);
-            return next;
-          });
-          setRevealedSet((prev) => {
-            const next = new Set(prev);
-            next.add(cardIdx);
-            return next;
-          });
-          sound.playVictory();
-          synthRef.current?.playFlipChime(true);
-        }, GACHA_TIMINGS.DRAMATIC_PREFLIP_MS);
+        const isUltraOrMythic = card.rarity === 'ULTRA_RARE' || card.rarity === 'SECRET_RARE';
+        const finalLabel = card.rarity === 'SECRET_RARE' ? 'THẦN THOẠI (MYTHIC)!' : 'HUYỀN THOẠI (ULTRA)!';
+
+        if (isUltraOrMythic) {
+          // Stage 1: Blue crystal starts cracking
+          setFakeoutStage({ cardIdx, tier: 'BLUE_CRACK', finalLabel });
+          sound.playPackHeartbeat(0.75);
+          vfxRef.current?.triggerCardRevealBurst(fxX, fxY, 'RARE');
+
+          // Stage 2: Cracks explode into Violet Epic surge
+          schedule(() => {
+            setFakeoutStage({ cardIdx, tier: 'VIOLET_SURGE', finalLabel });
+            sound.playFakeoutShatter();
+            vfxRef.current?.triggerCardRevealBurst(fxX, fxY, 'SUPER_RARE');
+          }, 260);
+
+          // Stage 3: Golden Lightning strikes & shatters into Legendary/Mythic!
+          schedule(() => {
+            setFakeoutStage({ cardIdx, tier: 'GOLD_SHATTER', finalLabel });
+            setCameraShake(true);
+            sound.playExplosion();
+            vfxRef.current?.triggerCardRevealBurst(fxX, fxY, card.rarity);
+          }, 540);
+
+          schedule(() => {
+            setCameraShake(false);
+            setFakeoutStage(null);
+            setChargingSet((prev) => {
+              const next = new Set(prev);
+              next.delete(cardIdx);
+              return next;
+            });
+            setRevealedSet((prev) => {
+              const next = new Set(prev);
+              next.add(cardIdx);
+              return next;
+            });
+            sound.playVictory();
+            synthRef.current?.playFlipChime(true);
+          }, 860);
+        } else {
+          sound.playFakeoutShatter();
+          vfxRef.current?.triggerCardRevealBurst(fxX, fxY, card.rarity);
+          schedule(() => {
+            setChargingSet((prev) => {
+              const next = new Set(prev);
+              next.delete(cardIdx);
+              return next;
+            });
+            setRevealedSet((prev) => {
+              const next = new Set(prev);
+              next.add(cardIdx);
+              return next;
+            });
+            sound.playVictory();
+            synthRef.current?.playFlipChime(true);
+          }, GACHA_TIMINGS.DRAMATIC_PREFLIP_MS);
+        }
       } else {
         sound.playCardSelect();
         synthRef.current?.playFlipChime(false);
@@ -495,6 +543,39 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
           className="pointer-events-none fixed inset-0 z-40 gacha-flash-burst"
           style={{ background: packPalette.flashBg }}
         />
+      )}
+
+      {/* 2B. 3-Stage Surprise Fake-Out Upgrade Banner (Blue Crack -> Violet Surge -> Gold Lightning!) */}
+      {fakeoutStage && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center p-4"
+        >
+          <div
+            className={`px-6 py-4 rounded-3xl border-2 backdrop-blur-xl text-center shadow-2xl transition-all duration-150 ${
+              fakeoutStage.tier === 'BLUE_CRACK'
+                ? 'bg-sky-950/90 border-sky-400 text-sky-200 scale-95'
+                : fakeoutStage.tier === 'VIOLET_SURGE'
+                  ? 'bg-fuchsia-950/95 border-fuchsia-400 text-fuchsia-100 scale-105 shadow-[0_0_45px_rgba(217,70,239,0.65)]'
+                  : 'bg-amber-950/95 border-amber-300 text-amber-100 scale-110 shadow-[0_0_70px_rgba(251,191,36,0.85)]'
+            }`}
+          >
+            <div className="text-xs font-mono font-black uppercase tracking-[0.25em]">
+              {fakeoutStage.tier === 'BLUE_CRACK'
+                ? 'VỎ TINH THỂ ĐANG NỨT VỠ...'
+                : fakeoutStage.tier === 'VIOLET_SURGE'
+                  ? '⚡ BÙNG NĂNG LƯỢNG SỬ THI!'
+                  : '⚡⚡ ĐỘT PHÁ NÂNG HẠNG THÀNH CÔNG! ⚡⚡'}
+            </div>
+            <div className="text-xl sm:text-2xl font-black text-white mt-1">
+              {fakeoutStage.tier === 'BLUE_CRACK'
+                ? 'Phát hiện dao động bất thường!'
+                : fakeoutStage.tier === 'VIOLET_SURGE'
+                  ? 'Sét Hoàng Kim Đang Giáng Xuống!'
+                  : fakeoutStage.finalLabel}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* =====================================================================

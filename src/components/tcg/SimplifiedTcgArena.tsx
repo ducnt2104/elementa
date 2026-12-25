@@ -38,6 +38,11 @@ import { ModalPortal } from '../ui/ModalPortal';
 import { CardIllustration } from '../../assets/svg/CardIllustrations';
 import { sound } from '../../audio/soundEngine';
 import {
+  triggerGlobalSystemVfx,
+  triggerScientificBreakthrough,
+} from '../vfx/GlobalSystemVfxLayer';
+import { getActiveComboLoadout } from '../../vfx/loadoutPresets';
+import {
   emitUxFeedback,
   isEditableTarget,
   subscribeUxAction,
@@ -172,6 +177,36 @@ export const SimplifiedTcgArena: React.FC<SimplifiedTcgArenaProps> = ({
         const msg = `📖 Sổ Tay Phản Ứng Mới! ${equation} (+${res.bonusElc} ELC thưởng khám phá)`;
         setPokedexToast(msg);
         scheduleSafe(() => setPokedexToast((cur) => (cur === msg ? null : cur)), 3800);
+
+        const eqLower = `${recipeId} ${equation}`.toLowerCase();
+        const isBreakthrough =
+          eqLower.includes('thermite') ||
+          eqLower.includes('fe2o3') ||
+          eqLower.includes('aqua') ||
+          eqLower.includes('au') ||
+          eqLower.includes('nuclear') ||
+          eqLower.includes('h2o') ||
+          eqLower.includes('nacl');
+        if (isBreakthrough) {
+          const vfxId = eqLower.includes('fe2o3') || eqLower.includes('thermite')
+            ? 'vfx_rx_thermite_2500_rain'
+            : eqLower.includes('au')
+              ? 'vfx_rx_aqua_regia_gold_nova'
+              : eqLower.includes('nuclear')
+                ? 'vfx_rx_nuclear_fission_mushroom'
+                : getActiveComboLoadout().explosionFxId;
+          triggerScientificBreakthrough({
+            id: `breakthrough_${recipeId}`,
+            titleVi: `Phát Minh Phản Ứng: ${titleVi}`,
+            equation,
+            descVi:
+              'Bạn lần đầu kích hoạt thành công phản ứng hóa học kinh điển trên chiến trường 10 ô!',
+            rewardAtm: 25,
+            vfxId,
+          });
+        }
+      } else {
+        triggerGlobalSystemVfx(getActiveComboLoadout().explosionFxId, undefined, undefined, 0.85);
       }
     },
     [scheduleSafe],

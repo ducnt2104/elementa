@@ -49,6 +49,7 @@ fn is_allowed_extended_shop_item_id(id: &str) -> bool {
         "theme_",
         "frame_",
         "board_",
+        "arena_",
         "cardback_",
         "hud_",
         "cursor_",
@@ -60,6 +61,10 @@ fn is_allowed_extended_shop_item_id(id: &str) -> bool {
         "title_",
         "item_",
         "fx_",
+        "vfx_",
+        "recall_",
+        "killfx_",
+        "pack3d_",
         "playmat_",
     ];
     PREFIXES.iter().any(|p| trimmed.starts_with(p))

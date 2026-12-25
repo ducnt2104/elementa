@@ -1,26 +1,37 @@
-// ELEMENTA Unified Commercial Shop & 105-Item Paginated Customization Hub
-// 7 Sections: Gói Bài | Bộ Bài Dựng Sẵn | Skin Tướng & Lá Bài | Tùy Chỉnh Giao Diện (105 mục)
-// | Bàn Đấu & Lưng Bài | Gói Nhạc Nền | Vật Phẩm & Biểu Cảm
-// Integrates with rustApiClient (authoritative server purchases & pack pulls) with clean local fallback.
+// src/components/v4/CosmeticShopV4Tab.tsx
+// ELEMENTA Unified AAA Commercial Shop Hub (Phase 2 — Parts 1.1 & 3)
+// Single-Row Non-Wrapping Scrollable Liquid Pill Navigation across ALL 9 Massive Categories (54+ unique items each!):
+//   1. Gói Bài 3D (54) [+ Chế Tác ATM & Gói GDPT]
+//   2. Bộ Bài Dựng Sẵn (54)
+//   3. Skin Tướng & Lá Bài (54)
+//   4. Hiệu Ứng VFX (54)
+//   5. Đấu Trường 2D/3D (54)
+//   6. Lưng Bài 3D (54)
+//   7. Nhạc Nền BGM (54)
+//   8. Giao Diện UI (54)
+//   9. Biểu Cảm, Khung & Danh Hiệu (54)
+// Uses strict integer ELC/ATM atomic purchases, Interactive 2D/3D Live Showcase Preview & Combo Loadout Equipping.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Atom,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Coins,
-  Crown,
-  Disc3,
   Eye,
   Flame,
   Gift,
   Layers,
+  Map as MapIcon,
   Music2,
   Package,
   Palette,
   Play,
+  Search,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -30,60 +41,80 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  isDefaultFreeCosmetic,
   RustApiError,
   rustApiClient,
-  type BoosterDropRates,
-  type CosmeticSlot,
   type PublicUser,
-  type ShopCatalogItem,
-  type ShopCatalogResponse,
 } from '../../services/rustApiClient';
 import type { CardRarity, CoreTcgCard } from '../../services/wasmBridge';
 import type { BoosterRevealCard } from '../../vfx/BoosterTearModal';
-import { TcgBoard3D, type BoosterElementTheme } from '../../vfx/ThreeSceneViews';
-import { VfxCard3D } from '../../vfx/VfxCard3D';
-import { triggerFx } from '../../vfx/particleShaderEngine';
-import {
-  adaptiveAudio,
-  LOBBY_BGM_TRACKS,
-  type LobbyBgmTrackDef,
-} from '../../vfx/soundManagerV4';
-import {
-  applyCustomization,
-  getActiveCustomizations,
-  getCustomizationsByCategory,
-  revertCustomizationPreview,
-  UI_CUSTOMIZATION_COUNT,
-  type CustomizationCategory,
-  type UiCustomizationItem,
-} from '../../vfx/themeRegistry';
-import { CustomizationBrowserPanel } from '../shop/CustomizationBrowserPanel';
+import { adaptiveAudio } from '../../vfx/soundManagerV4';
 import { ModalPortal } from '../ui/ModalPortal';
 import {
-  PREBUILT_DECKS_18,
   resolvePrebuiltDeck40Cards,
   type PrebuiltDeckCatalogItem,
 } from '../../data/prebuiltDecksCatalog';
 import { PLAYABLE_CARDS } from '../../data/playableCardsData';
 import type { CardRarity as PlayableCardRarity, PlayableCardDef } from '../../domain/cardGameTypes';
 import type { GachaPackOpenSession } from '../../domain/gachaChoreography';
-import { THEMATIC_BOOSTER_BOXES } from '../shop/BoosterShopTab';
+import type { PlayerProfile } from '../../domain/types';
+import { BoosterShopTab, THEMATIC_BOOSTER_BOXES } from '../shop/BoosterShopTab';
+import {
+  LiveShowcasePreviewModal,
+  type ShowcaseTarget,
+} from '../shop/LiveShowcasePreviewModal';
+import {
+  getActiveComboLoadout,
+  subscribeComboLoadout,
+  updateActiveLoadoutSlot,
+  type ComboLoadout,
+} from '../../vfx/loadoutPresets';
+import { PHASE2_SKINS_54, type Phase2SkinItem } from '../../data/phase2/skinsCatalog50';
+import { PHASE2_BGM_54, type Phase2BgmTrack } from '../../data/phase2/bgmCatalog50';
+import {
+  PHASE2_ARENAS_54,
+  PHASE2_CARDBACKS_54,
+  type Phase2ArenaItem,
+  type Phase2CardBackItem,
+} from '../../data/phase2/arenasAndCardBacks50';
+import {
+  applyPhase2Theme,
+  PHASE2_THEMES_54,
+  type Phase2UiTheme,
+} from '../../data/phase2/themesCatalog50';
+import {
+  PHASE2_DECKS_54,
+  PHASE2_PACKS_54,
+  type Phase2Pack3DItem,
+} from '../../data/phase2/packsAndDecks50';
+import {
+  PHASE2_ITEMS_EMOTES_54,
+  PHASE2_SHOP_VFX_54,
+  type Phase2MiscCosmeticItem,
+  type Phase2ShopVfxPack,
+} from '../../data/phase2/itemsEmotesFrames50';
+import { TOTAL_UNIQUE_VFX_COUNT, type VfxRarityTier } from '../../vfx/vfxCatalog500';
+import { triggerGlobalSystemVfx } from '../vfx/GlobalSystemVfxLayer';
+import { sound } from '../../audio/soundEngine';
 
 export type ShopSectionKey =
   | 'packs'
   | 'decks'
   | 'skins'
-  | 'customizations'
-  | 'boards'
+  | 'vfx'
+  | 'arenas'
+  | 'cardbacks'
   | 'audio'
+  | 'themes'
   | 'items';
 
 export interface CosmeticShopV4TabProps {
   user?: PublicUser | null;
+  profile?: PlayerProfile;
   onUserChange?: (user: PublicUser) => void;
+  onUpdateProfile?: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
   onRequireAuth?: () => void;
   onStartPackOpenSession?: (session: GachaPackOpenSession) => void;
+  onOpenVfxVault?: () => void;
   initialSection?: ShopSectionKey;
 }
 
@@ -93,456 +124,286 @@ interface ToastNotice {
   text: string;
 }
 
-interface BoosterDisplayCard {
-  displayId: string;
-  backendPackId: string;
-  name_vi: string;
-  tag_vi: string;
-  elementTheme: BoosterElementTheme;
-  rarity: CardRarity;
-  currency: 'ELC' | 'ATM';
-  price: number;
-  gradient: string;
-  rates: BoosterDropRates;
-  badge_vi: string;
-}
-
-interface HeroSkinOffer {
-  id: string;
-  heroSymbol: string;
-  heroName_vi: string;
-  skinName_vi: string;
-  kind: 'MOBA Hero Skin' | 'Card Alternate Art';
-  fxPreviewId: string;
-  accentColor: string;
-  rarity: CardRarity;
-  currency: 'ELC' | 'ATM';
-  price: number;
-  description_vi: string;
-}
-
-interface MiscShopOffer {
-  id: string;
-  name_vi: string;
-  kind_vi: string;
-  badge_vi: string;
-  description_vi: string;
-  rarity: CardRarity;
-  currency: 'ELC' | 'ATM';
-  price: number;
-  accentColor: string;
-}
-
 interface LocalShopState {
   elc: number;
   atm: number;
-  dust: number;
   pity: number;
   ownedIds: string[];
   ownedCardIds: string[];
 }
 
-const LOCAL_SHOP_STATE_KEY = 'elementa_local_shop_wallet_v1';
-const LOCAL_OWNED_KEY = 'elementa_local_owned_items';
-
-const DEFAULT_LOCAL_STATE: LocalShopState = {
-  elc: 3200,
-  atm: 450,
-  dust: 240,
-  pity: 0,
-  ownedIds: [
-    'deck_tan_thu_can_bang',
-    'theme_default',
-    'theme_cyberpunk_lab',
-    'frame_default',
-    'board_default',
-    'cardback_default',
-    'hud_default',
-    'cursor_default',
-    'lobby_default',
-    'audio_default',
-    'bgm_quantum_symphony',
-  ],
-  ownedCardIds: ['H', 'He', 'Li', 'C', 'N', 'O', 'Na', 'Cl', 'Fe', 'Cu'],
-};
+const LOCAL_SHOP_KEY = 'elementa_v4_commercial_shop_state';
+const ITEMS_PER_PAGE = 24;
 
 function loadLocalShopState(): LocalShopState {
+  const defaults: LocalShopState = {
+    elc: 3200,
+    atm: 680,
+    pity: 0,
+    ownedIds: [
+      'deck_tan_thu_can_bang',
+      'theme_cyber_lab_obsidian',
+      'arena_quantum_collider',
+      'cardback_bohr_prism',
+      'bgm_quantum_symphony',
+      'audio_default',
+      'emote_gg_golden_flask',
+      'frame_quantum_orbital',
+      'title_alchemist_architect',
+    ],
+    ownedCardIds: ['elem_h', 'elem_o', 'elem_na', 'elem_cl', 'elem_fe', 'elem_c'],
+  };
   if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
-    return { ...DEFAULT_LOCAL_STATE };
+    return defaults;
   }
   try {
-    const raw = window.localStorage.getItem(LOCAL_SHOP_STATE_KEY);
-    if (!raw) return { ...DEFAULT_LOCAL_STATE };
+    const raw = window.localStorage.getItem(LOCAL_SHOP_KEY);
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<LocalShopState>;
     return {
-      elc: typeof parsed.elc === 'number' ? parsed.elc : DEFAULT_LOCAL_STATE.elc,
-      atm: typeof parsed.atm === 'number' ? parsed.atm : DEFAULT_LOCAL_STATE.atm,
-      dust: typeof parsed.dust === 'number' ? parsed.dust : DEFAULT_LOCAL_STATE.dust,
-      pity: typeof parsed.pity === 'number' ? parsed.pity : 0,
-      ownedIds: Array.isArray(parsed.ownedIds)
-        ? Array.from(new Set([...DEFAULT_LOCAL_STATE.ownedIds, ...parsed.ownedIds]))
-        : [...DEFAULT_LOCAL_STATE.ownedIds],
-      ownedCardIds: Array.isArray(parsed.ownedCardIds)
-        ? parsed.ownedCardIds
-        : [...DEFAULT_LOCAL_STATE.ownedCardIds],
+      elc: Math.max(0, Math.trunc(Number(parsed.elc ?? defaults.elc) || 0)),
+      atm: Math.max(0, Math.trunc(Number(parsed.atm ?? defaults.atm) || 0)),
+      pity: Math.max(0, Math.trunc(Number(parsed.pity ?? 0) || 0)),
+      ownedIds: Array.from(new Set([...defaults.ownedIds, ...(parsed.ownedIds ?? [])])),
+      ownedCardIds: Array.isArray(parsed.ownedCardIds) ? parsed.ownedCardIds : defaults.ownedCardIds,
     };
   } catch {
-    return { ...DEFAULT_LOCAL_STATE };
+    return defaults;
   }
 }
 
 function saveLocalShopState(state: LocalShopState): void {
   if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') return;
   try {
-    window.localStorage.setItem(LOCAL_SHOP_STATE_KEY, JSON.stringify(state));
-    window.localStorage.setItem(LOCAL_OWNED_KEY, JSON.stringify(state.ownedIds));
+    window.localStorage.setItem(LOCAL_SHOP_KEY, JSON.stringify(state));
   } catch {
     // ignore storage limits
   }
 }
 
-const RARITY_STYLES: Record<CardRarity, { label: string; badge: string; border: string }> = {
-  Common: { label: 'Thường', badge: 'bg-slate-700/90 text-slate-200', border: 'border-slate-700/80' },
-  Rare: { label: 'Hiếm', badge: 'bg-sky-500/20 text-sky-300 border border-sky-400/40', border: 'border-sky-500/35' },
-  Epic: { label: 'Sử Thi', badge: 'bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-400/40', border: 'border-fuchsia-500/35' },
-  Legendary: { label: 'Huyền Thoại', badge: 'bg-amber-500/20 text-amber-300 border border-amber-400/45', border: 'border-amber-400/45' },
-  MythicIsotope: {
-    label: 'Thần Thoại',
-    badge: 'bg-gradient-to-r from-rose-500/30 to-amber-400/30 text-rose-200 border border-rose-400/50',
-    border: 'border-rose-400/50',
-  },
-};
-
-const DEFAULT_STANDARD_RATES: BoosterDropRates = {
-  common_bps: 5500,
-  rare_bps: 3000,
-  epic_bps: 1100,
-  legendary_bps: 350,
-  mythic_bps: 50,
-};
-
-const DEFAULT_SPECIAL_RATES: BoosterDropRates = {
-  common_bps: 4600,
-  rare_bps: 3400,
-  epic_bps: 1450,
-  legendary_bps: 470,
-  mythic_bps: 80,
-};
-
-const DEFAULT_MYTHIC_RATES: BoosterDropRates = {
-  common_bps: 2800,
-  rare_bps: 4000,
-  epic_bps: 2100,
-  legendary_bps: 920,
-  mythic_bps: 180,
-};
-
-const HERO_SKIN_OFFERS: readonly HeroSkinOffer[] = [
-  {
-    id: 'skin_na_supernova',
-    heroSymbol: 'Na',
-    heroName_vi: 'Natri Chiến Thần',
-    skinName_vi: 'Natri Siêu Tân Tinh',
-    kind: 'MOBA Hero Skin',
-    fxPreviewId: 'skin_na_supernova_ultimate_burst',
-    accentColor: '#F97316',
-    rarity: 'Legendary',
-    currency: 'ATM',
-    price: 360,
-    description_vi: 'Thay toàn bộ vệt lửa, kỹ năng & vụ nổ hạ gục bằng hiệu ứng siêu tân tinh.',
-  },
-  {
-    id: 'skin_au_emperor',
-    heroSymbol: 'Au',
-    heroName_vi: 'Vàng Hoàng Kim',
-    skinName_vi: 'Hoàng Đế Giả Kim Au-79',
-    kind: 'MOBA Hero Skin',
-    fxPreviewId: 'skin_au_emperor_ultimate_burst',
-    accentColor: '#FBBF24',
-    rarity: 'MythicIsotope',
-    currency: 'ATM',
-    price: 540,
-    description_vi: 'Giáp vàng nguyên khối, vòng biến về trận pháp giả kim & mưa bụi vàng.',
-  },
-  {
-    id: 'skin_u235_cherenkov',
-    heroSymbol: 'U',
-    heroName_vi: 'Uranium-235',
-    skinName_vi: 'Lõi Bức Xạ Cherenkov',
-    kind: 'MOBA Hero Skin',
-    fxPreviewId: 'skin_u235_cherenkov_ultimate_burst',
-    accentColor: '#00D2FF',
-    rarity: 'MythicIsotope',
-    currency: 'ATM',
-    price: 580,
-    description_vi: 'Chiêu cuối phân hạch xanh Cherenkov kèm quang sai toàn màn hình.',
-  },
-  {
-    id: 'skin_cl_phantom',
-    heroSymbol: 'Cl',
-    heroName_vi: 'Clo Sát Thủ',
-    skinName_vi: 'Bóng Ma Khí Clo',
-    kind: 'MOBA Hero Skin',
-    fxPreviewId: 'skin_cl_phantom_skill3_impact',
-    accentColor: '#22C55E',
-    rarity: 'Epic',
-    currency: 'ELC',
-    price: 1350,
-    description_vi: 'Màn sương Halogen phát quang xanh lục cùng hiệu ứng tàng hình ăn mòn.',
-  },
-  {
-    id: 'skin_fe_valkyrie',
-    heroSymbol: 'Fe',
-    heroName_vi: 'Sắt Hộ Vệ',
-    skinName_vi: 'Thiết Giáp Valkyrie Fe-26',
-    kind: 'MOBA Hero Skin',
-    fxPreviewId: 'skin_fe_valkyrie_shield_override',
-    accentColor: '#38BDF8',
-    rarity: 'Epic',
-    currency: 'ELC',
-    price: 1280,
-    description_vi: 'Khiên từ trường lục giác xanh lam và vết chém thép phát sáng.',
-  },
-  {
-    id: 'skin_c_diamond',
-    heroSymbol: 'C',
-    heroName_vi: 'Carbon Kiến Tạo',
-    skinName_vi: 'Kim Cương Lượng Tử C-6',
-    kind: 'Card Alternate Art',
-    fxPreviewId: 'skin_c_diamond_card_summon',
-    accentColor: '#BAE6FD',
-    rarity: 'MythicIsotope',
-    currency: 'ATM',
-    price: 490,
-    description_vi: 'Ngoại trang lá bài Foil 3D Kim Cương với vòng triệu hồi lăng kính.',
-  },
-  {
-    id: 'skin_he_celestial',
-    heroSymbol: 'He',
-    heroName_vi: 'Heli Bất Hoại',
-    skinName_vi: 'Heli Thiên Hà Bất Diệt',
-    kind: 'Card Alternate Art',
-    fxPreviewId: 'skin_he_celestial_card_summon',
-    accentColor: '#A855F7',
-    rarity: 'Legendary',
-    currency: 'ATM',
-    price: 340,
-    description_vi: 'Lá bài khí hiếm phát hào quang tinh vân & vòng bảo hộ phản sát thương.',
-  },
-  {
-    id: 'skin_cu_tesla',
-    heroSymbol: 'Cu',
-    heroName_vi: 'Đồng Dẫn Điện',
-    skinName_vi: 'Đồng Hồ Quang Tesla',
-    kind: 'MOBA Hero Skin',
-    fxPreviewId: 'skin_cu_tesla_skill2_impact',
-    accentColor: '#22D3EE',
-    rarity: 'Epic',
-    currency: 'ELC',
-    price: 1400,
-    description_vi: 'Đòn đánh thường phóng chuỗi hồ quang điện hóa nhảy giữa các mục tiêu.',
-  },
-];
-
-const MISC_ITEMS_EMOTES: readonly MiscShopOffer[] = [
-  {
-    id: 'emote_chemistry_pack',
-    name_vi: 'Bộ Biểu Cảm Phản Ứng Vui',
-    kind_vi: 'Biểu Cảm Trận Đấu',
-    badge_vi: '6 Emote',
-    description_vi: 'Natri Bốc Hỏa, Khí Hiếm Bình Tĩnh, Cân Bằng Phương Trình, GG Hóa Học!',
-    rarity: 'Rare',
-    currency: 'ELC',
-    price: 450,
-    accentColor: '#FBBF24',
-  },
-  {
-    id: 'emote_moba_tactician',
-    name_vi: 'Bộ Biểu Cảm Chiến Thuật MOBA',
-    kind_vi: 'Biểu Cảm Trận Đấu',
-    badge_vi: '6 Emote',
-    description_vi: 'Kêu gọi giao tranh, cảnh báo bẫy axit, ăn mừng phá nhà chính.',
-    rarity: 'Epic',
-    currency: 'ELC',
-    price: 780,
-    accentColor: '#38BDF8',
-  },
-  {
-    id: 'title_grand_alchemist',
-    name_vi: 'Danh Hiệu: Đại Sư Giả Kim',
-    kind_vi: 'Danh Hiệu Hồ Sơ',
-    badge_vi: 'Huyền Thoại',
-    description_vi: 'Hiển thị danh hiệu ánh kim trên bảng xếp hạng và màn hình tải trận.',
-    rarity: 'Legendary',
-    currency: 'ATM',
-    price: 220,
-    accentColor: '#F59E0B',
-  },
-  {
-    id: 'title_periodic_sage',
-    name_vi: 'Danh Hiệu: Hiền Triết 118 Nguyên Tố',
-    kind_vi: 'Danh Hiệu Hồ Sơ',
-    badge_vi: 'Sử Thi',
-    description_vi: 'Khẳng định đẳng cấp chinh phục trọn vẹn bảng tuần hoàn hóa học.',
-    rarity: 'Epic',
-    currency: 'ELC',
-    price: 900,
-    accentColor: '#A855F7',
-  },
-  {
-    id: 'item_shard_cache_500',
-    name_vi: 'Rương Quy Đổi 50 ATM',
-    kind_vi: 'Quy Đổi Tinh Thể',
-    badge_vi: '+50 ATM',
-    description_vi: 'Quy đổi trực tiếp 500 ELC thành 50 ATM cao cấp (đúng tỷ giá chuẩn 1 ATM = 10 ELC) để chế tạo thẻ hoặc mua ngoại trang.',
-    rarity: 'Rare',
-    currency: 'ELC',
-    price: 500,
-    accentColor: '#22D3EE',
-  },
-  {
-    id: 'banner_quantum_champion',
-    name_vi: 'Biểu Ngữ: Quán Quân Lượng Tử',
-    kind_vi: 'Biểu Ngữ Hồ Sơ',
-    badge_vi: 'Động',
-    description_vi: 'Biểu ngữ nền hồ sơ hiệu ứng ánh sáng chuyển động xanh – vàng.',
-    rarity: 'Epic',
-    currency: 'ELC',
-    price: 850,
-    accentColor: '#22D3EE',
-  },
-];
-
-const FALLBACK_PACK_POOL: readonly BoosterRevealCard[] = [
-  { id: 'card_na', name_vi: 'Natri Hoạt Động', symbol_or_formula: 'Na', rarity: 'Common', atk: 1400, hp: 1100, electron_cost: 2, kind: 'Kim Loại Kiềm' },
-  { id: 'card_cl', name_vi: 'Khí Clo Độc Hại', symbol_or_formula: 'Cl₂', rarity: 'Common', atk: 1350, hp: 1200, electron_cost: 2, kind: 'Halogen' },
-  { id: 'card_fe', name_vi: 'Thiết Giáp Sắt', symbol_or_formula: 'Fe', rarity: 'Common', atk: 1500, hp: 1700, electron_cost: 3, kind: 'Chuyển Tiếp' },
-  { id: 'card_h2o', name_vi: 'Dung Môi Nước', symbol_or_formula: 'H₂O', rarity: 'Common', atk: 900, hp: 1600, electron_cost: 1, kind: 'Phép Phản Ứng' },
-  { id: 'card_hcl', name_vi: 'Axit Clohiđric', symbol_or_formula: 'HCl', rarity: 'Rare', atk: 1850, hp: 1400, electron_cost: 3, kind: 'Axit Mạnh' },
-  { id: 'card_cu', name_vi: 'Đồng Dẫn Điện', symbol_or_formula: 'Cu', rarity: 'Rare', atk: 1750, hp: 1800, electron_cost: 3, kind: 'Chuyển Tiếp' },
-  { id: 'card_f', name_vi: 'Flo Cực Âm Điện', symbol_or_formula: 'F₂', rarity: 'Epic', atk: 2400, hp: 1650, electron_cost: 4, kind: 'Halogen' },
-  { id: 'card_h2so4', name_vi: 'Axit Sunfuric Đặc', symbol_or_formula: 'H₂SO₄', rarity: 'Epic', atk: 2550, hp: 1900, electron_cost: 5, kind: 'Axit Ăn Mòn' },
-  { id: 'card_pt', name_vi: 'Bạch Kim Xúc Tác', symbol_or_formula: 'Pt', rarity: 'Epic', atk: 2200, hp: 2500, electron_cost: 5, kind: 'Xúc Tác Quý' },
-  { id: 'card_au', name_vi: 'Hoàng Kim Bất Hoại', symbol_or_formula: 'Au', rarity: 'Legendary', atk: 3000, hp: 2800, electron_cost: 6, kind: 'Kim Loại Quý' },
-  { id: 'card_u235', name_vi: 'Uranium-235 Phân Hạch', symbol_or_formula: '²³⁵U', rarity: 'Legendary', atk: 3300, hp: 2400, electron_cost: 7, kind: 'Phóng Xạ' },
-  { id: 'card_og118', name_vi: 'Oganesson Điểm Kỳ Dị', symbol_or_formula: 'Og', rarity: 'MythicIsotope', atk: 3800, hp: 3400, electron_cost: 8, kind: 'Đồng Vị Thần Thoại' },
-];
-
-function fmtNum(n: number): string {
-  return new Intl.NumberFormat('vi-VN').format(n);
+function fmtInt(n: number): string {
+  return Math.max(0, Math.trunc(Number(n) || 0)).toLocaleString('vi-VN');
 }
 
-function bpsToPct(bps: number): string {
-  const pct = bps / 100;
-  return Number.isInteger(pct) ? `${pct}%` : `${pct.toFixed(1)}%`;
-}
-
-function mapCategoryToCosmeticSlot(category: CustomizationCategory): CosmeticSlot | null {
-  switch (category) {
-    case 'theme':
-      return 'theme';
-    case 'avatar_frame':
-      return 'avatar_frame';
-    case 'tcg_board':
-      return 'playmat';
-    case 'card_back':
-      return 'card_back';
-    default:
-      return null;
-  }
-}
-
-function mapV4RarityToPlayable(rarity: CardRarity): PlayableCardRarity {
-  switch (rarity) {
-    case 'MythicIsotope':
-      return 'SECRET_RARE';
-    case 'Legendary':
-      return 'ULTRA_RARE';
-    case 'Epic':
-      return 'SUPER_RARE';
+function mapV4RarityToPlayable(r: CardRarity): PlayableCardRarity {
+  switch (r) {
     case 'Rare':
       return 'RARE';
+    case 'Epic':
+      return 'SUPER_RARE';
+    case 'Legendary':
+      return 'ULTRA_RARE';
+    case 'MythicIsotope':
+      return 'SECRET_RARE';
     default:
       return 'COMMON';
   }
 }
 
-function convertRevealToPlayableCard(card: BoosterRevealCard): PlayableCardDef {
-  const sym = (card.symbol_or_formula || '').trim().toLowerCase();
-  const matched =
-    PLAYABLE_CARDS.find((c) => c.id === card.id) ||
-    PLAYABLE_CARDS.find((c) => (c.chemicalFormula || '').toLowerCase() === sym) ||
-    PLAYABLE_CARDS.find((c) => c.name.toLowerCase().includes((card.name_vi || '').toLowerCase()));
-  if (matched) {
-    return {
-      ...matched,
-      rarity: mapV4RarityToPlayable(card.rarity),
-    };
-  }
+function convertRevealToPlayableCard(c: BoosterRevealCard): PlayableCardDef {
+  const symLower = (c.symbol_or_formula || '').trim().toLowerCase();
+  const matched = PLAYABLE_CARDS.find(
+    (p) =>
+      p.id.toLowerCase() === c.id.toLowerCase() ||
+      (p.chemicalFormula ?? '').toLowerCase() === symLower,
+  );
+  if (matched) return matched;
   return {
-    id: card.id,
-    name: card.name_vi || card.symbol_or_formula || card.id,
-    name_en: card.symbol_or_formula || card.id,
-    chemicalFormula: card.symbol_or_formula || card.id.toUpperCase(),
-    cardType:
-      card.kind === 'Trap'
-        ? 'TRAP'
-        : card.kind === 'Spell'
-          ? 'REACTION_SPELL'
-          : 'ELEMENT_MONSTER',
-    rarity: mapV4RarityToPlayable(card.rarity),
+    id: c.id,
+    name: c.name_vi,
+    name_en: c.name_vi,
+    cardType: c.kind === 'ReactionSpell' ? 'REACTION_SPELL' : 'ELEMENT_MONSTER',
+    rarity: mapV4RarityToPlayable(c.rarity),
     attribute: 'PYRO',
-    manaCost: Math.max(1, Math.min(8, card.electron_cost ?? 3)),
-    atk: card.atk ?? 1400,
-    def: card.hp ?? 1200,
-    level: Math.max(1, Math.min(8, card.electron_cost ?? 3)),
-    effectCode: 'CUSTOM_PACK_PULL',
-    effectText: 'Thẻ nguyên tố tinh luyện từ Gói Bài ELEMENTA.',
-    scientificLore: 'Thẻ bài chuẩn IUPAC mở từ Cửa Hàng Nguyên Tố ELEMENTA.',
+    manaCost: Math.max(1, Math.min(8, c.electron_cost ?? 2)),
+    level: Math.max(1, Math.min(8, c.electron_cost ?? 3)),
+    atk: c.atk ?? 1400,
+    def: c.hp ?? 1200,
+    chemicalFormula: c.symbol_or_formula,
+    effectCode: 'NONE',
+    effectText: 'Thẻ nguyên tố thu thập từ Gói Bài 3D ELEMENTA.',
+    scientificLore: 'Kết hợp nguyên tố trên bàn đấu 10 ô để kích hoạt phản ứng hóa học thật.',
   };
 }
 
+const RARITY_PILL: Record<VfxRarityTier | 'MythicIsotope', string> = {
+  Common: 'bg-slate-700/85 text-slate-200 border-slate-600/60',
+  Rare: 'bg-sky-500/20 text-sky-200 border-sky-400/50',
+  Epic: 'bg-fuchsia-500/20 text-fuchsia-200 border-fuchsia-400/50',
+  Legendary: 'bg-amber-500/20 text-amber-200 border-amber-400/55',
+  Mythic: 'bg-rose-500/25 text-rose-200 border-rose-400/60',
+  MythicIsotope: 'bg-rose-500/25 text-rose-200 border-rose-400/60',
+  Cosmic: 'bg-gradient-to-r from-amber-500/35 via-fuchsia-500/35 to-cyan-500/35 text-white border-amber-300/70',
+};
+
+const RARITY_LABEL_VI: Record<VfxRarityTier | 'MythicIsotope', string> = {
+  Common: 'Thường',
+  Rare: 'Hiếm',
+  Epic: 'Sử Thi',
+  Legendary: 'Huyền Thoại',
+  Mythic: 'Thần Thoại',
+  MythicIsotope: 'Thần Thoại',
+  Cosmic: 'Hữu Hạn SSS',
+};
+
+interface ShopTabMeta {
+  id: ShopSectionKey;
+  label: string;
+  count: number;
+  icon: React.ReactNode;
+}
+
+const SHOP_TABS: readonly ShopTabMeta[] = [
+  { id: 'packs', label: 'Gói Bài 3D', count: PHASE2_PACKS_54.length, icon: <Package className="w-4 h-4" /> },
+  { id: 'decks', label: 'Bộ Bài Mẫu', count: PHASE2_DECKS_54.length, icon: <BookOpen className="w-4 h-4" /> },
+  { id: 'skins', label: 'Skin Tướng & Thẻ', count: PHASE2_SKINS_54.length, icon: <Swords className="w-4 h-4" /> },
+  { id: 'vfx', label: 'Hiệu Ứng VFX', count: PHASE2_SHOP_VFX_54.length, icon: <Sparkles className="w-4 h-4" /> },
+  { id: 'arenas', label: 'Đấu Trường', count: PHASE2_ARENAS_54.length, icon: <MapIcon className="w-4 h-4" /> },
+  { id: 'cardbacks', label: 'Lưng Bài 3D', count: PHASE2_CARDBACKS_54.length, icon: <Layers className="w-4 h-4" /> },
+  { id: 'audio', label: 'Nhạc Nền BGM', count: PHASE2_BGM_54.length, icon: <Music2 className="w-4 h-4" /> },
+  { id: 'themes', label: 'Giao Diện UI', count: PHASE2_THEMES_54.length, icon: <Palette className="w-4 h-4" /> },
+  { id: 'items', label: 'Biểu Cảm & Khung', count: PHASE2_ITEMS_EMOTES_54.length, icon: <Gift className="w-4 h-4" /> },
+];
+
+// 3D Tiltable Booster Pack Card Component
+const Pack3DTiltCard: React.FC<{
+  pack: Phase2Pack3DItem;
+  busyKey: string | null;
+  onOpen: (pack: Phase2Pack3DItem, count: 1 | 10) => void;
+}> = ({ pack, busyKey, onOpen }) => {
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0, sx: 50, sy: 50 });
+  const cost10 = Math.trunc(pack.price * 9);
+
+  return (
+    <div
+      onMouseMove={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width;
+        const ny = (e.clientY - rect.top) / rect.height;
+        setTilt({
+          rx: (0.5 - ny) * 14,
+          ry: (nx - 0.5) * 16,
+          sx: Math.round(nx * 100),
+          sy: Math.round(ny * 100),
+        });
+      }}
+      onMouseLeave={() => setTilt({ rx: 0, ry: 0, sx: 50, sy: 50 })}
+      className="group relative rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 flex flex-col justify-between gap-3.5 transition-all hover:border-cyan-400/70 hover:shadow-[0_14px_38px_rgba(0,0,0,0.55)]"
+      style={{
+        transform: `perspective(800px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+        transformStyle: 'preserve-3d',
+      }}
+    >
+      {/* 3D Foil Pack Visual */}
+      <div
+        className="relative h-36 rounded-xl border border-white/15 overflow-hidden p-3 flex flex-col justify-between"
+        style={{ background: pack.gradientCss }}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-40 transition-opacity group-hover:opacity-75"
+          style={{
+            background: `radial-gradient(circle at ${tilt.sx}% ${tilt.sy}%, ${pack.accentHex}88 0%, transparent 58%)`,
+          }}
+        />
+        <div className="relative z-10 flex items-center justify-between gap-1.5">
+          <span className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${RARITY_PILL[pack.rarity]}`}>
+            {RARITY_LABEL_VI[pack.rarity]}
+          </span>
+          <span className="px-2 py-0.5 rounded-md bg-slate-950/70 text-[11px] font-bold text-slate-200 truncate max-w-[130px]">
+            {pack.eraTagVi}
+          </span>
+        </div>
+
+        <div className="relative z-10 flex items-center justify-center gap-1.5 flex-wrap">
+          {pack.featuredSymbols.slice(0, 5).map((sym) => (
+            <span
+              key={sym}
+              className="w-8 h-8 rounded-lg bg-slate-950/80 border text-xs font-black flex items-center justify-center shadow"
+              style={{ borderColor: pack.accentHex, color: pack.accentHex }}
+            >
+              {sym}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* Info */}
+      <div className="space-y-1">
+        <h3 className="text-base font-extrabold text-white line-clamp-1">{pack.nameVi}</h3>
+        <p className="text-xs text-slate-400 line-clamp-2 min-h-[32px]">{pack.descVi}</p>
+      </div>
+
+      {/* 1x & 10x (50 Cards) Direct Gacha Pull Buttons */}
+      <div className="grid grid-cols-2 gap-2 pt-1">
+        <button
+          type="button"
+          disabled={busyKey !== null}
+          onClick={() => onOpen(pack, 1)}
+          className="min-h-[42px] px-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-cyan-400 text-white text-xs font-extrabold flex flex-col items-center justify-center transition disabled:opacity-50"
+        >
+          <span>Mở x1 (5 Lá)</span>
+          <span className={pack.currency === 'ATM' ? 'text-cyan-300' : 'text-amber-300'}>
+            {fmtInt(pack.price)} {pack.currency}
+          </span>
+        </button>
+        <button
+          type="button"
+          disabled={busyKey !== null}
+          onClick={() => onOpen(pack, 10)}
+          className="min-h-[42px] px-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-fuchsia-500 hover:brightness-110 text-slate-950 text-xs font-black flex flex-col items-center justify-center shadow transition disabled:opacity-50"
+        >
+          <span>Mở x10 (50 Lá)</span>
+          <span>
+            {fmtInt(cost10)} {pack.currency}
+          </span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
 export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
   user: controlledUser,
+  profile,
   onUserChange,
-  onRequireAuth,
+  onUpdateProfile,
   onStartPackOpenSession,
+  onOpenVfxVault,
   initialSection = 'packs',
 }) => {
+  const railRef = useRef<HTMLDivElement | null>(null);
   const [user, setUser] = useState<PublicUser | null>(
     controlledUser ?? rustApiClient.getCachedUser(),
   );
   const [localWallet, setLocalWallet] = useState<LocalShopState>(() => loadLocalShopState());
   const [activeSection, setActiveSection] = useState<ShopSectionKey>(initialSection);
-  const [shopData, setShopData] = useState<ShopCatalogResponse | null>(null);
+  const [packSubView, setPackSubView] = useState<'3D_PACKS' | 'GDPT_CRAFT'>('3D_PACKS');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [rarityFilter, setRarityFilter] = useState<string>('ALL');
+  const [page, setPage] = useState(1);
+
   const [cardLookup, setCardLookup] = useState<Record<string, CoreTcgCard>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [equippedMap, setEquippedMap] = useState<Record<CustomizationCategory, string>>(() =>
-    getActiveCustomizations(),
-  );
-  const [previewTrackId, setPreviewTrackId] = useState<string | null>(null);
-  const [activeLobbyTrackId, setActiveLobbyTrackId] = useState<string>(
-    () => adaptiveAudio.getSettings().lobbyTrackId,
-  );
-  const [boardStageTheme, setBoardStageTheme] = useState<string>('quantum_grid');
-  const [boardPulseKey, setBoardPulseKey] = useState<number>(0);
+  const [loadout, setLoadout] = useState<ComboLoadout>(() => getActiveComboLoadout());
+  const [playingBgmId, setPlayingBgmId] = useState<string | null>(null);
+  const [showcaseTarget, setShowcaseTarget] = useState<ShowcaseTarget | null>(null);
   const [previewDeck, setPreviewDeck] = useState<PrebuiltDeckCatalogItem | null>(null);
-
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
   const pushToast = useCallback((kind: ToastNotice['kind'], text: string) => {
     const id = Date.now();
     setToast({ id, kind, text });
-    setTimeout(() => {
+    window.setTimeout(() => {
       setToast((curr) => (curr?.id === id ? null : curr));
-    }, 3600);
+    }, 3400);
   }, []);
 
   useEffect(() => {
     if (controlledUser !== undefined) setUser(controlledUser);
   }, [controlledUser]);
 
-  // Keep local mirror wallet synchronized with live authenticated MongoDB wallet (integer precision)
+  // Synchronize integer wallet mirror with live MongoDB user
   useEffect(() => {
     if (!user) return;
     setLocalWallet((prev) => {
@@ -564,51 +425,38 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
 
   useEffect(() => {
     const unsubUser = rustApiClient.subscribeUser((next) => setUser(next));
-    const unsubAudio = adaptiveAudio.subscribeSettings((s) =>
-      setActiveLobbyTrackId(s.lobbyTrackId),
-    );
+    const unsubLoadout = subscribeComboLoadout((l) => setLoadout(l));
     return () => {
       unsubUser();
-      unsubAudio();
-      revertCustomizationPreview();
+      unsubLoadout();
     };
   }, []);
 
   useEffect(() => {
     let alive = true;
-    void Promise.all([
-      rustApiClient.getShop().catch(() => null),
-      rustApiClient.getCards().catch(() => null),
-    ]).then(([shopRes, cardsRes]) => {
-      if (!alive) return;
-      if (shopRes) setShopData(shopRes);
-      if (cardsRes?.cards) {
+    void rustApiClient
+      .getCards()
+      .then((cardsRes) => {
+        if (!alive || !cardsRes?.cards) return;
         const map: Record<string, CoreTcgCard> = {};
         for (const c of cardsRes.cards) map[c.id] = c;
         setCardLookup(map);
-      }
-    });
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
   }, []);
 
   const ownedSet = useMemo(() => {
-    const set = new Set<string>(localWallet.ownedIds);
-    for (const id of user?.owned_items ?? []) set.add(id);
-    return set;
+    const s = new Set<string>(localWallet.ownedIds);
+    for (const id of user?.owned_items ?? []) s.add(id);
+    return s;
   }, [user, localWallet.ownedIds]);
 
-  const shopItemById = useMemo(() => {
-    const map: Record<string, ShopCatalogItem> = {};
-    for (const item of shopData?.items ?? []) map[item.id] = item;
-    return map;
-  }, [shopData]);
-
-  const displayElc = user ? user.elc : localWallet.elc;
-  const displayAtm = user ? user.atm : localWallet.atm;
-  const displayDust = user ? user.atom_dust : localWallet.dust;
-  const pityCount = user ? user.pity_counter : localWallet.pity;
+  const displayElc = Math.max(0, Math.trunc(Number(user ? user.elc : localWallet.elc) || 0));
+  const displayAtm = Math.max(0, Math.trunc(Number(user ? user.atm : localWallet.atm) || 0));
+  const pityCount = Math.max(0, Math.trunc(Number(user ? user.pity_counter : localWallet.pity) || 0));
 
   const updateLocalWallet = useCallback((updater: (prev: LocalShopState) => LocalShopState) => {
     setLocalWallet((prev) => {
@@ -618,346 +466,60 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
     });
   }, []);
 
-  // 6 Elemental Booster Packs
-  const boosterPacks: BoosterDisplayCard[] = useMemo(() => {
-    const stdRates = shopData?.standard_drop_rates ?? DEFAULT_STANDARD_RATES;
-    const qRates = shopData?.quantum_drop_rates ?? DEFAULT_MYTHIC_RATES;
-    const pBasic = shopItemById['pack_periodic_standard'];
-    const pMetal = shopItemById['pack_alkali_fusion'];
-    const pMythic = shopItemById['pack_quantum_premium'];
-
-    return [
-      {
-        displayId: 'pack_basic',
-        backendPackId: pBasic?.id ?? 'pack_periodic_standard',
-        name_vi: 'Gói Cơ Bản 118 Nguyên Tố',
-        tag_vi: '5 Lá · Toàn Bảng Tuần Hoàn · ≥1 Hiếm',
-        elementTheme: 'quantum',
-        rarity: 'Common',
-        currency: 'ELC',
-        price: pBasic?.price ?? 100,
-        gradient: 'from-slate-800 via-sky-950 to-slate-950',
-        rates: stdRates,
-        badge_vi: 'Phổ Thông',
-      },
-      {
-        displayId: 'pack_alkali',
-        backendPackId: pMetal?.id ?? 'pack_alkali_fusion',
-        name_vi: 'Gói Kim Loại Kiềm & Nhiệt Nhôm',
-        tag_vi: 'Nhóm IA · Tỏa Nhiệt · Hợp Kim',
-        elementTheme: 'alkali',
-        rarity: 'Rare',
-        currency: 'ELC',
-        price: pMetal?.price ?? 150,
-        gradient: 'from-amber-950 via-orange-950 to-slate-950',
-        rates: DEFAULT_SPECIAL_RATES,
-        badge_vi: 'Hệ Kiềm',
-      },
-      {
-        displayId: 'pack_halogen',
-        backendPackId: 'pack_nonmetal_reactions',
-        name_vi: 'Gói Halogen & Phi Kim Oxi Hóa',
-        tag_vi: 'F · Cl · Br · I · Bẫy Khống Chế',
-        elementTheme: 'halogen',
-        rarity: 'Epic',
-        currency: 'ELC',
-        price: 150,
-        gradient: 'from-emerald-950 via-teal-950 to-slate-950',
-        rates: DEFAULT_SPECIAL_RATES,
-        badge_vi: 'Hệ Halogen',
-      },
-      {
-        displayId: 'pack_transition',
-        backendPackId: pMetal?.id ?? 'pack_alkali_fusion',
-        name_vi: 'Gói Kim Loại Chuyển Tiếp',
-        tag_vi: 'Fe · Cu · Au · Pt · Giáp Thụ Động',
-        elementTheme: 'transition',
-        rarity: 'Rare',
-        currency: 'ELC',
-        price: 160,
-        gradient: 'from-blue-950 via-slate-900 to-slate-950',
-        rates: DEFAULT_SPECIAL_RATES,
-        badge_vi: 'Khối d',
-      },
-      {
-        displayId: 'pack_organic_acid',
-        backendPackId: 'pack_nonmetal_reactions',
-        name_vi: 'Gói Axit–Bazơ & Hữu Cơ',
-        tag_vi: 'Phản Ứng Chuỗi · Cân Bằng pH',
-        elementTheme: 'organic',
-        rarity: 'Epic',
-        currency: 'ELC',
-        price: 180,
-        gradient: 'from-violet-950 via-fuchsia-950 to-slate-950',
-        rates: DEFAULT_SPECIAL_RATES,
-        badge_vi: 'Combo Hóa',
-      },
-      {
-        displayId: 'pack_radioactive_mythic',
-        backendPackId: pMythic?.id ?? 'pack_quantum_premium',
-        name_vi: 'Gói Phóng Xạ Thần Thoại',
-        tag_vi: 'Actini · Đồng Vị · x2.5 Huyền Thoại',
-        elementTheme: 'radioactive',
-        rarity: 'MythicIsotope',
-        currency: 'ATM',
-        price: pMythic?.price ?? 180,
-        gradient: 'from-rose-950 via-amber-950 to-slate-950',
-        rates: qRates,
-        badge_vi: 'Tỷ Lệ Cao',
-      },
-    ];
-  }, [shopData, shopItemById]);
-
-  const rollLocalPackFallback = useCallback(
-    (pack: BoosterDisplayCard, count: number) => {
-      const totalCost = count === 10 ? Math.round(pack.price * 9) : pack.price * count;
-      const balance = pack.currency === 'ATM' ? localWallet.atm : localWallet.elc;
-      if (balance < totalCost) {
-        pushToast('error', `Không đủ ${pack.currency}! Cần ${fmtNum(totalCost)} ${pack.currency}.`);
-        return;
-      }
-
-      const poolCards = Object.values(cardLookup);
-      let nextPity = localWallet.pity;
-      let pityHit = false;
-      let dustGained = 0;
-      const revealed: BoosterRevealCard[] = [];
-      const ownedCards = new Set(localWallet.ownedCardIds);
-      const totalCards = count * 5;
-
-      for (let i = 0; i < totalCards; i++) {
-        nextPity += 1;
-        let rarity: CardRarity = 'Common';
-        if (nextPity >= 10) {
-          rarity = Math.random() < 0.25 ? 'MythicIsotope' : 'Legendary';
-          nextPity = 0;
-          pityHit = true;
-        } else {
-          const r = Math.random() * 10000;
-          if (r < pack.rates.mythic_bps) rarity = 'MythicIsotope';
-          else if (r < pack.rates.mythic_bps + pack.rates.legendary_bps) rarity = 'Legendary';
-          else if (r < pack.rates.mythic_bps + pack.rates.legendary_bps + pack.rates.epic_bps) rarity = 'Epic';
-          else if (r < pack.rates.mythic_bps + pack.rates.legendary_bps + pack.rates.epic_bps + pack.rates.rare_bps) rarity = 'Rare';
-          else rarity = 'Common';
-        }
-
-        const matchedFallback = FALLBACK_PACK_POOL.filter((c) => c.rarity === rarity);
-        const matchedCore = poolCards.filter((c) => c.rarity === rarity);
-        let picked: BoosterRevealCard;
-        if (matchedCore.length > 0) {
-          const c = matchedCore[Math.floor(Math.random() * matchedCore.length)];
-          picked = {
-            id: c.id,
-            name_vi: c.name_vi,
-            symbol_or_formula: c.symbol_or_formula,
-            rarity,
-            atk: c.atk,
-            hp: c.hp,
-            electron_cost: c.electron_cost,
-            kind: c.kind,
-          };
-        } else {
-          const c =
-            matchedFallback[Math.floor(Math.random() * matchedFallback.length)] ??
-            FALLBACK_PACK_POOL[Math.floor(Math.random() * FALLBACK_PACK_POOL.length)];
-          picked = { ...c, rarity };
-        }
-
-        const isDup = ownedCards.has(picked.id) || ownedCards.has(picked.symbol_or_formula);
-        const yieldMap: Record<CardRarity, number> = {
-          Common: 2,
-          Rare: 4,
-          Epic: 10,
-          Legendary: 25,
-          MythicIsotope: 60,
-        };
-        if (isDup) {
-          picked.isDuplicate = true;
-          picked.dustYield = yieldMap[rarity];
-          dustGained += yieldMap[rarity];
-        } else {
-          ownedCards.add(picked.id);
-        }
-        revealed.push(picked);
-      }
-
-      updateLocalWallet((prev) => ({
-        ...prev,
-        elc: pack.currency === 'ELC' ? Math.max(0, Math.trunc(prev.elc - totalCost)) : prev.elc,
-        atm: Math.max(
-          0,
-          Math.trunc((pack.currency === 'ATM' ? prev.atm - totalCost : prev.atm) + dustGained),
-        ),
-        pity: nextPity,
-        ownedCardIds: Array.from(ownedCards),
-      }));
-
-      const fallbackSubPack = THEMATIC_BOOSTER_BOXES[0].subPacks[0];
-      const dupIndices: number[] = [];
-      const dupAtm: Record<number, number> = {};
-      const playableCards = revealed.map((c, idx) => {
-        if (c.isDuplicate) {
-          dupIndices.push(idx);
-          dupAtm[idx] = Math.max(1, Math.trunc(c.dustYield ?? 2));
-        }
-        return convertRevealToPlayableCard(c);
-      });
-
-      if (onStartPackOpenSession) {
-        onStartPackOpenSession({
-          sessionId: Date.now(),
-          packId: pack.displayId,
-          packName: pack.name_vi,
-          subPack: fallbackSubPack,
-          pullCount: count === 10 ? 10 : 1,
-          costElc: Math.max(0, Math.trunc(totalCost)),
-          cards: playableCards,
-          duplicateIndices: dupIndices,
-          duplicateAtmByIndex: dupAtm,
-          totalAtmGained: Math.max(0, Math.trunc(dustGained)),
-          isFreePull: false,
-        });
-      } else {
-        pushToast('success', `Đã mở ${revealed.length} lá từ ${pack.name_vi}!`);
-      }
-    },
-    [cardLookup, localWallet, onStartPackOpenSession, pushToast, updateLocalWallet],
+  const isOwned = useCallback(
+    (id: string, isFree?: boolean): boolean => Boolean(isFree || ownedSet.has(id)),
+    [ownedSet],
   );
 
-  const handleOpenPack = async (pack: BoosterDisplayCard, count: 1 | 10 = 1) => {
-    setBusyId(`${pack.displayId}:${count}`);
-    adaptiveAudio.unlock();
-    adaptiveAudio.playSfx('ui_click');
-
-    if (!rustApiClient.getToken()) {
-      rollLocalPackFallback(pack, count);
-      setBusyId(null);
-      return;
-    }
-
-    try {
-      const res = await rustApiClient.openBoosterPack(pack.backendPackId, count);
-      const revealCards: BoosterRevealCard[] = [];
-      for (const p of res.packs) {
-        p.cards.forEach((cid, idx) => {
-          const meta = cardLookup[cid];
-          const rarity = p.rarities[idx] ?? meta?.rarity ?? 'Common';
-          const dupConv = res.duplicate_conversions?.find((d) => d.card_id === cid);
-          revealCards.push({
-            id: cid,
-            name_vi: meta?.name_vi ?? cid,
-            symbol_or_formula: meta?.symbol_or_formula ?? cid.slice(0, 4).toUpperCase(),
-            rarity,
-            atk: meta?.atk,
-            hp: meta?.hp,
-            electron_cost: meta?.electron_cost,
-            kind: meta?.kind,
-            isDuplicate: Boolean(dupConv),
-            dustYield: dupConv?.shards_gained,
-          });
-        });
+  // Unified Atomic Integer Purchase Handler (MongoDB server first -> clean guest fallback)
+  const purchaseCatalogItem = useCallback(
+    async (opts: {
+      id: string;
+      nameVi: string;
+      price: number;
+      currency: 'ELC' | 'ATM';
+      onSuccessEquip?: () => void;
+    }): Promise<boolean> => {
+      const intPrice = Math.max(0, Math.trunc(Number(opts.price) || 0));
+      if (isOwned(opts.id, intPrice === 0)) {
+        opts.onSuccessEquip?.();
+        return true;
       }
 
-      setUser(res.user);
-      onUserChange?.(res.user);
-
-      const fallbackSubPack = THEMATIC_BOOSTER_BOXES[0].subPacks[0];
-      const dupIndices: number[] = [];
-      const dupAtm: Record<number, number> = {};
-      const playableCards = revealCards.map((c, idx) => {
-        if (c.isDuplicate) {
-          dupIndices.push(idx);
-          dupAtm[idx] = Math.max(1, Math.trunc(c.dustYield ?? 2));
-        }
-        return convertRevealToPlayableCard(c);
-      });
-      const totalCost = count === 10 ? Math.trunc(pack.price * 9) : Math.trunc(pack.price * count);
-
-      if (onStartPackOpenSession) {
-        onStartPackOpenSession({
-          sessionId: Date.now(),
-          packId: pack.displayId,
-          packName: pack.name_vi,
-          subPack: fallbackSubPack,
-          pullCount: count,
-          costElc: totalCost,
-          cards: playableCards,
-          duplicateIndices: dupIndices,
-          duplicateAtmByIndex: dupAtm,
-          totalAtmGained: Math.max(
-            0,
-            Math.trunc(res.duplicate_shards_gained ?? res.duplicate_dust_gained ?? 0),
-          ),
-          isFreePull: false,
-        });
-      } else {
-        pushToast('success', `Đã mở ${revealCards.length} lá từ ${pack.name_vi}!`);
-      }
-    } catch (err) {
-      if (err instanceof RustApiError && err.isOffline) {
-        rollLocalPackFallback(pack, count);
-      } else if (err instanceof RustApiError) {
-        pushToast('error', err.message);
-      } else {
-        rollLocalPackFallback(pack, count);
-      }
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  // Single Source of Truth integer purchase handler:
-  // ALWAYS sends authenticated purchases to MongoDB/Rust atomic endpoint first (including all 18 decks & skins!),
-  // strictly using integer arithmetic (`Math.trunc`) with zero formatted-string parsing bugs.
-  const handlePurchaseGeneric = async (opts: {
-    id: string;
-    serverItemId?: string;
-    name_vi: string;
-    currency: 'ELC' | 'ATM';
-    price: number;
-    bonusDust?: number;
-  }) => {
-    setBusyId(`buy:${opts.id}`);
-    adaptiveAudio.playSfx('ui_click');
-
-    const intPrice = Math.max(0, Math.trunc(Number(opts.price) || 0));
-    const intBonusAtm = Math.max(0, Math.trunc(Number(opts.bonusDust) || 0));
-    const serverKey = opts.serverItemId ?? opts.id;
-
-    const tryLocalBuy = () => {
-      const authoritativeBal =
-        opts.currency === 'ATM'
-          ? Math.max(0, Math.trunc(Number(user ? user.atm : localWallet.atm) || 0))
-          : Math.max(0, Math.trunc(Number(user ? user.elc : localWallet.elc) || 0));
-      if (authoritativeBal < intPrice) {
+      const currentBalance = opts.currency === 'ATM' ? displayAtm : displayElc;
+      if (currentBalance < intPrice) {
+        sound.playErrorFizzle();
         pushToast(
           'error',
-          `Không đủ ${opts.currency}! Hiện có ${fmtNum(authoritativeBal)}, cần ${fmtNum(intPrice)} ${opts.currency}.`,
+          `Không đủ ${opts.currency}! Cần ${fmtInt(intPrice)} ${opts.currency} (Hiện có: ${fmtInt(currentBalance)} ${opts.currency}).`,
         );
-        return;
+        return false;
       }
-      updateLocalWallet((prev) => ({
-        ...prev,
-        elc: opts.currency === 'ELC' ? Math.max(0, authoritativeBal - intPrice) : prev.elc,
-        atm:
-          opts.currency === 'ATM'
-            ? Math.max(0, authoritativeBal - intPrice) + intBonusAtm
-            : prev.atm + intBonusAtm,
-        ownedIds: Array.from(
-          new Set([...prev.ownedIds, opts.id, ...(opts.serverItemId ? [opts.serverItemId] : [])]),
-        ),
-      }));
-      adaptiveAudio.playSfx('coin_drop');
-      pushToast('success', `Đã mở khóa: ${opts.name_vi}!`);
-    };
 
-    if (rustApiClient.getToken()) {
+      setBusyId(opts.id);
+      adaptiveAudio.unlock();
+      adaptiveAudio.playSfx('ui_click');
+
+      if (!rustApiClient.getToken()) {
+        updateLocalWallet((prev) => ({
+          ...prev,
+          elc: opts.currency === 'ELC' ? Math.max(0, Math.trunc(prev.elc - intPrice)) : prev.elc,
+          atm: opts.currency === 'ATM' ? Math.max(0, Math.trunc(prev.atm - intPrice)) : prev.atm,
+          ownedIds: Array.from(new Set([...prev.ownedIds, opts.id])),
+        }));
+        opts.onSuccessEquip?.();
+        adaptiveAudio.playSfx('coin_drop');
+        triggerGlobalSystemVfx('vfx_cur_celestial_wish_chime', undefined, undefined, 0.9);
+        pushToast('success', `Đã mở khóa "${opts.nameVi}" thành công!`);
+        setBusyId(null);
+        return true;
+      }
+
       try {
-        const res = await rustApiClient.buyShopItem(serverKey, 1, undefined, {
+        const res = await rustApiClient.buyShopItem(opts.id, 1, undefined, {
           price: intPrice,
           currency: opts.currency,
-          name_vi: opts.name_vi,
-          bonus_atm: intBonusAtm > 0 ? intBonusAtm : undefined,
+          name_vi: opts.nameVi,
         });
         setUser(res.user);
         onUserChange?.(res.user);
@@ -965,904 +527,1164 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
           ...prev,
           elc: Math.max(0, Math.trunc(res.user.elc)),
           atm: Math.max(0, Math.trunc(res.user.atm)),
-          ownedIds: Array.from(
-            new Set([...prev.ownedIds, opts.id, serverKey, ...(res.user.owned_items ?? [])]),
-          ),
+          ownedIds: Array.from(new Set([...prev.ownedIds, ...(res.user.owned_items ?? []), opts.id])),
         }));
+        opts.onSuccessEquip?.();
         adaptiveAudio.playSfx('coin_drop');
-        pushToast('success', `Đã mua thành công: ${opts.name_vi}!`);
+        triggerGlobalSystemVfx('vfx_cur_celestial_wish_chime', undefined, undefined, 0.9);
+        pushToast('success', `Đã sở hữu "${opts.nameVi}" · Đồng bộ kho thành công!`);
+        setBusyId(null);
+        return true;
       } catch (err) {
-        if (err instanceof RustApiError && !err.isOffline) {
-          pushToast('error', err.message);
-        } else {
-          tryLocalBuy();
+        if (err instanceof RustApiError && err.isOffline) {
+          updateLocalWallet((prev) => ({
+            ...prev,
+            elc: opts.currency === 'ELC' ? Math.max(0, Math.trunc(prev.elc - intPrice)) : prev.elc,
+            atm: opts.currency === 'ATM' ? Math.max(0, Math.trunc(prev.atm - intPrice)) : prev.atm,
+            ownedIds: Array.from(new Set([...prev.ownedIds, opts.id])),
+          }));
+          opts.onSuccessEquip?.();
+          pushToast('success', `Đã mở khóa "${opts.nameVi}" (chế độ cục bộ)!`);
+          setBusyId(null);
+          return true;
         }
+        const msg = err instanceof Error ? err.message : 'Giao dịch thất bại.';
+        sound.playErrorFizzle();
+        pushToast('error', msg);
+        setBusyId(null);
+        return false;
       }
-    } else {
-      tryLocalBuy();
-    }
+    },
+    [displayAtm, displayElc, isOwned, onUserChange, pushToast, updateLocalWallet],
+  );
 
-    setBusyId(null);
-  };
+  // Equip helpers wired directly to ComboLoadout + Live Theme/Audio engines
+  const equipShowcaseTarget = useCallback(
+    (target: ShowcaseTarget) => {
+      sound.playUiClick();
+      switch (target.kind) {
+        case 'skin':
+          updateActiveLoadoutSlot('heroSkinId', target.item.id);
+          updateActiveLoadoutSlot('explosionFxId', target.item.skillVfxId);
+          updateActiveLoadoutSlot('recallFxId', target.item.recallVfxId);
+          triggerGlobalSystemVfx(target.item.skillVfxId);
+          pushToast('success', `Đã trang bị Skin "${target.item.nameVi}" (+ Hiệu ứng kèm theo)!`);
+          break;
+        case 'vfx':
+          updateActiveLoadoutSlot(target.item.loadoutSlot, target.item.vfxId);
+          triggerGlobalSystemVfx(target.item.vfxId);
+          pushToast('success', `Đã gắn Hiệu Ứng "${target.item.nameVi}" vào Loadout!`);
+          break;
+        case 'arena':
+          updateActiveLoadoutSlot('arenaId', target.item.id);
+          updateActiveLoadoutSlot('backdropFxId', target.item.ambientShaderId);
+          triggerGlobalSystemVfx(target.item.tapVfxId);
+          pushToast('success', `Đã trang bị Đấu Trường "${target.item.nameVi}"!`);
+          break;
+        case 'cardback':
+          updateActiveLoadoutSlot('cardBackId', target.item.id);
+          triggerGlobalSystemVfx(target.item.foilVfxId);
+          pushToast('success', `Đã trang bị Lưng Bài "${target.item.nameVi}"!`);
+          break;
+        case 'theme':
+          applyPhase2Theme(target.item);
+          updateActiveLoadoutSlot('themeId', target.item.id);
+          updateActiveLoadoutSlot('backdropFxId', target.item.ambientShaderId);
+          updateActiveLoadoutSlot('clickFxId', target.item.clickVfxId);
+          triggerGlobalSystemVfx(target.item.clickVfxId);
+          pushToast('success', `Đã áp dụng Chủ Đề Giao Diện "${target.item.nameVi}" toàn hệ thống!`);
+          break;
+        case 'bgm':
+          adaptiveAudio.unlock();
+          adaptiveAudio.setLobbyTrack(target.item.id, true);
+          updateActiveLoadoutSlot('bgmId', target.item.id);
+          setPlayingBgmId(target.item.id);
+          pushToast('success', `Đang phát nhạc nền "${target.item.name_vi}"!`);
+          break;
+        case 'misc':
+          if (target.item.kindVi === 'Khung Avatar Động') {
+            updateActiveLoadoutSlot('avatarFrameId', target.item.id);
+          } else if (target.item.kindVi === 'Danh Hiệu Phát Sáng') {
+            updateActiveLoadoutSlot('titleId', target.item.id);
+          }
+          triggerGlobalSystemVfx(target.item.previewVfxId);
+          pushToast('success', `Đã trang bị "${target.item.nameVi}"!`);
+          break;
+      }
+    },
+    [pushToast],
+  );
 
-  const handleEquipCustomization = async (item: UiCustomizationItem) => {
-    setBusyId(`equip:${item.id}`);
-    adaptiveAudio.playSfx('ui_click');
+  const isTargetEquipped = useCallback(
+    (target: ShowcaseTarget): boolean => {
+      switch (target.kind) {
+        case 'skin':
+          return loadout.heroSkinId === target.item.id;
+        case 'vfx':
+          return loadout[target.item.loadoutSlot] === target.item.vfxId;
+        case 'arena':
+          return loadout.arenaId === target.item.id;
+        case 'cardback':
+          return loadout.cardBackId === target.item.id;
+        case 'theme':
+          return loadout.themeId === target.item.id;
+        case 'bgm':
+          return loadout.bgmId === target.item.id;
+        case 'misc':
+          return (
+            loadout.avatarFrameId === target.item.id || loadout.titleId === target.item.id
+          );
+      }
+    },
+    [loadout],
+  );
 
-    const owned =
-      item.isFreeStarter ||
-      isDefaultFreeCosmetic(item.shopItemId) ||
-      ownedSet.has(item.id) ||
-      ownedSet.has(item.shopItemId);
+  // Open any of the 54 3D Booster Packs directly into full-screen /rewards/open!
+  const handleOpenPack3D = useCallback(
+    async (pack: Phase2Pack3DItem, count: 1 | 10) => {
+      const totalCost = count === 10 ? Math.trunc(pack.price * 9) : Math.trunc(pack.price);
+      const balance = pack.currency === 'ATM' ? displayAtm : displayElc;
+      if (balance < totalCost) {
+        sound.playErrorFizzle();
+        pushToast(
+          'error',
+          `Không đủ ${pack.currency}! Cần ${fmtInt(totalCost)} ${pack.currency} (Hiện có: ${fmtInt(balance)} ${pack.currency}).`,
+        );
+        return;
+      }
 
-    if (!owned) {
-      pushToast('error', 'Hãy mở khóa vật phẩm trước khi trang bị!');
-      setBusyId(null);
-      return;
-    }
+      setBusyId(`${pack.id}:${count}`);
+      adaptiveAudio.unlock();
+      adaptiveAudio.playSfx('ui_click');
 
-    const slot = mapCategoryToCosmeticSlot(item.category);
-    if (rustApiClient.getToken() && slot && (shopItemById[item.shopItemId] || isDefaultFreeCosmetic(item.shopItemId))) {
+      const fallbackRollLocal = () => {
+        const totalCards = count * 5;
+        const pool = PLAYABLE_CARDS;
+        const cards: PlayableCardDef[] = [];
+        const dupIndices: number[] = [];
+        const dupAtmByIndex: Record<number, number> = {};
+        const newIndices: number[] = [];
+        let totalAtmGained = 0;
+        const ownedCards = new Set(localWallet.ownedCardIds);
+        let nextPity = localWallet.pity;
+
+        for (let i = 0; i < totalCards; i++) {
+          nextPity += 1;
+          let picked: PlayableCardDef;
+          if (nextPity >= 10) {
+            const highPool = pool.filter(
+              (c) => c.rarity === 'ULTRA_RARE' || c.rarity === 'SECRET_RARE',
+            );
+            picked = highPool[Math.floor(Math.random() * highPool.length)] ?? pool[0];
+            nextPity = 0;
+          } else {
+            picked = pool[Math.floor(Math.random() * pool.length)];
+          }
+          if (ownedCards.has(picked.id)) {
+            dupIndices.push(i);
+            const y =
+              picked.rarity === 'SECRET_RARE'
+                ? 40
+                : picked.rarity === 'ULTRA_RARE'
+                  ? 20
+                  : picked.rarity === 'SUPER_RARE'
+                    ? 10
+                    : 3;
+            dupAtmByIndex[i] = y;
+            totalAtmGained += y;
+          } else {
+            ownedCards.add(picked.id);
+            newIndices.push(i);
+          }
+          cards.push(picked);
+        }
+
+        updateLocalWallet((prev) => ({
+          ...prev,
+          elc: pack.currency === 'ELC' ? Math.max(0, Math.trunc(prev.elc - totalCost)) : prev.elc,
+          atm: Math.max(
+            0,
+            Math.trunc((pack.currency === 'ATM' ? prev.atm - totalCost : prev.atm) + totalAtmGained),
+          ),
+          pity: nextPity,
+          ownedCardIds: Array.from(ownedCards),
+        }));
+
+        onStartPackOpenSession?.({
+          sessionId: Date.now(),
+          packId: pack.id,
+          packName: pack.nameVi,
+          subPack: THEMATIC_BOOSTER_BOXES[0].subPacks[0],
+          pullCount: count,
+          costElc: totalCost,
+          cards,
+          duplicateIndices: dupIndices,
+          duplicateAtmByIndex: dupAtmByIndex,
+          newCardIndices: newIndices,
+          totalAtmGained,
+          isFreePull: false,
+        });
+      };
+
+      if (!rustApiClient.getToken()) {
+        fallbackRollLocal();
+        setBusyId(null);
+        return;
+      }
+
       try {
-        const res = await rustApiClient.equipItem(slot, item.shopItemId);
+        const res = await rustApiClient.openBoosterPack(pack.backendPackId, count);
+        const revealCards: BoosterRevealCard[] = [];
+        for (const p of res.packs) {
+          p.cards.forEach((cid, idx) => {
+            const meta = cardLookup[cid];
+            const rarity = p.rarities[idx] ?? meta?.rarity ?? 'Common';
+            const dupConv = res.duplicate_conversions?.find((d) => d.card_id === cid);
+            revealCards.push({
+              id: cid,
+              name_vi: meta?.name_vi ?? cid,
+              symbol_or_formula: meta?.symbol_or_formula ?? cid.slice(0, 4).toUpperCase(),
+              rarity,
+              atk: meta?.atk,
+              hp: meta?.hp,
+              electron_cost: meta?.electron_cost,
+              kind: meta?.kind,
+              isDuplicate: Boolean(dupConv),
+              dustYield: dupConv?.shards_gained,
+            });
+          });
+        }
+
         setUser(res.user);
         onUserChange?.(res.user);
-      } catch {
-        // Still apply local customization cleanly if item is from expanded client set
+
+        const dupIndices: number[] = [];
+        const dupAtmByIndex: Record<number, number> = {};
+        const newIndices: number[] = [];
+        const playableCards = revealCards.map((c, idx) => {
+          if (c.isDuplicate) {
+            dupIndices.push(idx);
+            dupAtmByIndex[idx] = Math.max(1, Math.trunc(c.dustYield ?? 2));
+          } else {
+            newIndices.push(idx);
+          }
+          return convertRevealToPlayableCard(c);
+        });
+
+        onStartPackOpenSession?.({
+          sessionId: Date.now(),
+          packId: pack.id,
+          packName: pack.nameVi,
+          subPack: THEMATIC_BOOSTER_BOXES[0].subPacks[0],
+          pullCount: count,
+          costElc: totalCost,
+          cards: playableCards,
+          duplicateIndices: dupIndices,
+          duplicateAtmByIndex: dupAtmByIndex,
+          newCardIndices: newIndices,
+          totalAtmGained: Math.max(
+            0,
+            Math.trunc(res.duplicate_shards_gained ?? res.duplicate_dust_gained ?? 0),
+          ),
+          isFreePull: false,
+        });
+      } catch (err) {
+        if (err instanceof RustApiError && err.isOffline) {
+          fallbackRollLocal();
+        } else {
+          const msg = err instanceof Error ? err.message : 'Không thể mở gói bài lúc này.';
+          pushToast('error', msg);
+        }
+      } finally {
+        setBusyId(null);
       }
-    }
-
-    applyCustomization(item, { preview: false });
-    setEquippedMap(getActiveCustomizations());
-    adaptiveAudio.playSfx('card_place');
-    pushToast('success', `Đã trang bị: ${item.name_vi}`);
-    setBusyId(null);
-  };
-
-  const handleTogglePreviewBgm = (track: LobbyBgmTrackDef) => {
-    adaptiveAudio.unlock();
-    if (previewTrackId === track.id) {
-      adaptiveAudio.stopBgm();
-      setPreviewTrackId(null);
-      return;
-    }
-    adaptiveAudio.setLobbyTrack(track.id, false);
-    adaptiveAudio.setContext('lobby', true);
-    setPreviewTrackId(track.id);
-    pushToast('info', `Đang phát thử: ${track.name_vi}`);
-  };
-
-  const handleEquipBgmTrack = (track: LobbyBgmTrackDef) => {
-    adaptiveAudio.unlock();
-    adaptiveAudio.setLobbyTrack(track.id, true);
-    setActiveLobbyTrackId(track.id);
-    setPreviewTrackId(track.id);
-    adaptiveAudio.playSfx('card_place');
-    pushToast('success', `Đã đặt nhạc sảnh chính: ${track.name_vi}`);
-  };
-
-  const boardItems = useMemo(() => getCustomizationsByCategory('tcg_board'), []);
-  const cardBackItems = useMemo(() => getCustomizationsByCategory('card_back'), []);
-
-  const sections: Array<{ key: ShopSectionKey; label: string; badge?: string; icon: React.ReactNode }> = [
-    { key: 'packs', label: 'Gói Bài', badge: '3D', icon: <Package className="h-4 w-4 shrink-0" /> },
-    { key: 'decks', label: 'Bộ Bài Dựng Sẵn', badge: `${PREBUILT_DECKS_18.length}`, icon: <BookOpen className="h-4 w-4 shrink-0" /> },
-    { key: 'skins', label: 'Skin Tướng & Lá Bài', icon: <Swords className="h-4 w-4 shrink-0" /> },
-    {
-      key: 'customizations',
-      label: 'Tùy Chỉnh Giao Diện',
-      badge: `${UI_CUSTOMIZATION_COUNT}`,
-      icon: <Palette className="h-4 w-4 shrink-0" />,
     },
-    { key: 'boards', label: 'Bàn Đấu & Lưng Bài', icon: <Layers className="h-4 w-4 shrink-0" /> },
-    { key: 'audio', label: 'Gói Nhạc Nền', icon: <Music2 className="h-4 w-4 shrink-0" /> },
-    { key: 'items', label: 'Vật Phẩm & Biểu Cảm', icon: <Gift className="h-4 w-4 shrink-0" /> },
-  ];
+    [cardLookup, displayAtm, displayElc, localWallet, onStartPackOpenSession, onUserChange, pushToast, updateLocalWallet],
+  );
 
-  const pityPct = Math.min(100, Math.round((pityCount / 10) * 100));
+  // Generic search + rarity matcher
+  const matchesFilter = useCallback(
+    (name: string, extra: string, rarity: string): boolean => {
+      if (rarityFilter !== 'ALL') {
+        const norm = rarity === 'MythicIsotope' ? 'Mythic' : rarity;
+        if (norm !== rarityFilter) return false;
+      }
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return true;
+      return name.toLowerCase().includes(q) || extra.toLowerCase().includes(q);
+    },
+    [rarityFilter, searchQuery],
+  );
+
+  // Filtered collections for the active tab
+  const filteredList = useMemo(() => {
+    switch (activeSection) {
+      case 'packs':
+        return PHASE2_PACKS_54.filter((i) => matchesFilter(i.nameVi, `${i.eraTagVi} ${i.descVi}`, i.rarity));
+      case 'decks':
+        return PHASE2_DECKS_54.filter((i) =>
+          matchesFilter(i.name_vi, `${i.archetype_vi} ${i.signatureEquation} ${i.description_vi}`, i.rarity),
+        );
+      case 'skins':
+        return PHASE2_SKINS_54.filter((i) =>
+          matchesFilter(i.nameVi, `${i.heroNameVi} ${i.skinLine} ${i.descVi}`, i.rarity),
+        );
+      case 'vfx':
+        return PHASE2_SHOP_VFX_54.filter((i) =>
+          matchesFilter(i.nameVi, `${i.slotCategoryVi} ${i.inspirationTag} ${i.descVi}`, i.rarity),
+        );
+      case 'arenas':
+        return PHASE2_ARENAS_54.filter((i) =>
+          matchesFilter(i.nameVi, `${i.biomeTag} ${i.modeSupport} ${i.descVi}`, i.rarity),
+        );
+      case 'cardbacks':
+        return PHASE2_CARDBACKS_54.filter((i) =>
+          matchesFilter(i.nameVi, `${i.materialTag} ${i.descVi}`, i.rarity),
+        );
+      case 'audio':
+        return PHASE2_BGM_54.filter((i) =>
+          matchesFilter(i.name_vi, `${i.genreVi} ${i.mood_vi} ${i.subtitle_vi}`, i.rarity),
+        );
+      case 'themes':
+        return PHASE2_THEMES_54.filter((i) =>
+          matchesFilter(i.nameVi, `${i.lineTagVi} ${i.surfaceMaterial} ${i.descVi}`, i.rarity),
+        );
+      case 'items':
+        return PHASE2_ITEMS_EMOTES_54.filter((i) =>
+          matchesFilter(i.nameVi, `${i.kindVi} ${i.badgeTextVi} ${i.descVi}`, i.rarity),
+        );
+    }
+  }, [activeSection, matchesFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / ITEMS_PER_PAGE));
+  const safePage = Math.min(page, totalPages);
+  const pagedItems = useMemo(
+    () => filteredList.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE),
+    [filteredList, safePage],
+  );
+
+  const scrollRail = (delta: number) => {
+    railRef.current?.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
+  const handleSelectSection = (id: ShopSectionKey) => {
+    sound.playUiClick();
+    setActiveSection(id);
+    setPage(1);
+  };
 
   return (
-    <section className="w-full max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-4 overflow-x-hidden">
-      {/* Toast Notification (Top-Right, Highest Z-Index, Never Covered) */}
+    <div className="space-y-5">
+      {/* Top-Right Unobstructed Toast Notification (highest z-index) */}
       {toast && (
         <div
           role="status"
-          className={`fixed top-20 right-4 left-4 sm:left-auto sm:max-w-sm z-[90] flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-sm font-bold shadow-2xl backdrop-blur-md ${
+          className={`fixed top-20 right-4 z-[95] max-w-md px-4 py-3 rounded-2xl border shadow-2xl backdrop-blur-xl text-sm font-bold flex items-center gap-2.5 animate-fadeIn ${
             toast.kind === 'error'
-              ? 'border-rose-400/60 bg-rose-950/95 text-rose-100'
+              ? 'bg-rose-950/95 border-rose-400/70 text-rose-100'
               : toast.kind === 'success'
-                ? 'border-emerald-400/60 bg-emerald-950/95 text-emerald-100'
-                : 'border-cyan-400/60 bg-slate-900/95 text-cyan-100'
+                ? 'bg-emerald-950/95 border-emerald-400/70 text-emerald-100'
+                : 'bg-slate-900/95 border-cyan-400/60 text-cyan-100'
           }`}
         >
           {toast.kind === 'error' ? (
-            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+            <AlertTriangle className="w-5 h-5 text-rose-300 shrink-0" />
           ) : (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <CheckCircle2 className="w-5 h-5 text-emerald-300 shrink-0" />
           )}
-          <span className="min-w-0 break-words">{toast.text}</span>
+          <span>{toast.text}</span>
         </div>
       )}
 
-      {/* Top Header + Live Currency Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/85 p-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500/20 to-amber-500/20 border border-cyan-400/35 text-cyan-300">
-            <ShoppingBag className="h-5 w-5" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-white">
-                Cửa Hàng ELEMENTA
-              </h1>
-              {shopData?.x2_reward_event && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-400/15 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-300">
-                  <Flame className="h-3 w-3" />
-                  x2 Sự Kiện
-                </span>
-              )}
+      {/* =====================================================================
+          GLASSMORPHISM STICKY HEADER: WALLET + PITY + SEARCH + RARITY + VFX VAULT
+          ===================================================================== */}
+      <div className="rounded-2xl border border-slate-700/80 bg-slate-950/85 backdrop-blur-xl p-4 sm:p-5 space-y-4 shadow-xl">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-fuchsia-500 p-[1.5px] shrink-0">
+              <div className="w-full h-full rounded-[14px] bg-slate-950 flex items-center justify-center">
+                <ShoppingBag className="w-5 h-5 text-cyan-300" />
+              </div>
             </div>
-            <p className="text-xs text-slate-400">
-              Gói Bài Toàn Màn Hình · {PREBUILT_DECKS_18.length} Bộ Bài Dựng Sẵn · Skin &amp; FX · {UI_CUSTOMIZATION_COUNT} Mục Tùy Chỉnh Giao Diện
-            </p>
+            <div>
+              <h2 className="text-xl font-black text-white">Cửa Hàng Thương Mại ELEMENTA</h2>
+              <p className="text-xs sm:text-sm text-slate-300">
+                486 Vật Phẩm Độc Bản (54/danh mục) · Xem Trước 2D/3D Trực Tiếp · Bảo Hiểm Gacha {pityCount}/10
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-slate-900 border border-slate-700 font-mono text-sm font-black tabular-nums">
+              <span className="inline-flex items-center gap-1.5 text-amber-300">
+                <Coins className="w-4 h-4 text-amber-400" /> {fmtInt(displayElc)} ELC
+              </span>
+              <span className="w-px h-4 bg-slate-700" />
+              <span className="inline-flex items-center gap-1.5 text-cyan-300">
+                <Atom className="w-4 h-4 text-cyan-400" /> {fmtInt(displayAtm)} ATM
+              </span>
+            </div>
+
+            {onOpenVfxVault && (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playUiClick();
+                  onOpenVfxVault();
+                }}
+                className="min-h-[42px] px-3.5 rounded-xl bg-gradient-to-r from-fuchsia-500/25 to-cyan-500/25 hover:from-fuchsia-500/35 hover:to-cyan-500/35 border border-fuchsia-400/50 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>Thư Viện {TOTAL_UNIQUE_VFX_COUNT}+ VFX</span>
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-extrabold tabular-nums">
-          <div
-            title="ELC — Tiền phổ thông kiếm mỗi trận (1×)"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-amber-200"
+        {/* SINGLE-ROW NON-WRAPPING LIQUID PILL TAB RAIL (WITH LEFT/RIGHT CHEVRONS) */}
+        <div className="relative flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => scrollRail(-260)}
+            aria-label="Cuộn danh mục sang trái"
+            className="hidden sm:flex w-9 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 items-center justify-center shrink-0 transition"
           >
-            <Coins className="h-4 w-4 text-amber-300 shrink-0" />
-            <span>{fmtNum(displayElc)}</span>
-            <span className="text-[11px] text-amber-400">ELC</span>
-          </div>
-          <div
-            title="ATM — Tinh thể cao cấp (1 ATM ≈ 10 ELC)"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-cyan-200"
-          >
-            <Atom className="h-4 w-4 text-cyan-300 shrink-0" />
-            <span>{fmtNum(displayAtm)}</span>
-            <span className="text-[11px] text-cyan-400">ATM</span>
-          </div>
-          {!user && onRequireAuth && (
-            <button
-              type="button"
-              onClick={onRequireAuth}
-              className="rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-[11px] font-bold text-cyan-200 hover:bg-cyan-500/25 transition"
-            >
-              Đăng Nhập
-            </button>
-          )}
-        </div>
-      </div>
+            <ChevronLeft className="w-4 h-4" />
+          </button>
 
-      {/* Unified 7-Section Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-800 bg-slate-950/70 p-2">
-        {sections.map((sec) => {
-          const active = activeSection === sec.key;
-          return (
-            <button
-              key={sec.key}
-              type="button"
-              onClick={() => {
-                adaptiveAudio.playSfx('ui_click');
-                setActiveSection(sec.key);
-              }}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold transition ${
-                active
-                  ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 shadow'
-                  : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-              }`}
-            >
-              {sec.icon}
-              <span>{sec.label}</span>
-              {sec.badge && (
-                <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black ${
-                    active ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-cyan-300'
+          <div
+            ref={railRef}
+            className="flex-1 flex flex-nowrap items-center gap-1.5 overflow-x-auto py-1 scroll-smooth"
+            style={{ scrollbarWidth: 'none' }}
+          >
+            {SHOP_TABS.map((tab) => {
+              const active = activeSection === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectSection(tab.id)}
+                  className={`shrink-0 whitespace-nowrap min-h-[42px] px-3.5 rounded-xl text-sm font-extrabold inline-flex items-center gap-2 border transition-all ${
+                    active
+                      ? 'bg-gradient-to-r from-cyan-400 to-sky-400 text-slate-950 border-cyan-300 shadow-[0_0_20px_rgba(56,189,248,0.35)]'
+                      : 'bg-slate-900/90 text-slate-200 border-slate-800 hover:border-slate-600 hover:text-white'
                   }`}
                 >
-                  {sec.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ==================================================================== */}
-      {/* SECTION 1: GÓI BÀI (BOOSTER PACKS THEO HỆ + 3D OPENING)              */}
-      {/* ==================================================================== */}
-      {activeSection === 'packs' && (
-        <div className="space-y-4">
-          {/* Transparent Pity Banner */}
-          <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-r from-slate-900 via-amber-950/25 to-slate-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <ShieldCheck className="h-6 w-6 text-amber-400 shrink-0" />
-              <div>
-                <div className="text-sm font-extrabold text-white">
-                  Hệ Thống Bảo Hiểm Minh Bạch & Đột Phá Nâng Hạng (Fake-out Upgrade)
-                </div>
-                <div className="text-xs text-slate-300">
-                  Mỗi 10 lần mở chắc chắn nhận ≥1 thẻ <strong className="text-amber-300">Huyền Thoại / Thần Thoại</strong>. Thẻ trùng tự động quy đổi thành tinh thể <strong className="text-cyan-300">ATM</strong>.
-                </div>
-              </div>
-            </div>
-            <div className="min-w-[180px] space-y-1">
-              <div className="flex items-center justify-between text-xs font-mono font-bold">
-                <span className="text-slate-300">Pity Counter</span>
-                <span className="text-amber-300">{pityCount}/10</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-cyan-400 via-amber-400 to-rose-400 transition-all"
-                  style={{ width: `${pityPct}%` }}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {boosterPacks.map((pack) => {
-              const rStyle = RARITY_STYLES[pack.rarity];
-              return (
-                <div
-                  key={pack.displayId}
-                  className={`flex flex-col justify-between rounded-2xl border ${rStyle.border} bg-gradient-to-b ${pack.gradient} p-4 shadow-xl`}
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-3">
-                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${rStyle.badge}`}>
-                        {pack.badge_vi}
-                      </span>
-                      <span className="rounded-lg bg-slate-950/75 px-2 py-0.5 font-mono text-[11px] font-black text-amber-300">
-                        {fmtNum(pack.price)} {pack.currency} / gói
-                      </span>
-                    </div>
-
-                    <h3 className="text-base font-extrabold text-white">{pack.name_vi}</h3>
-                    <p className="mt-1 text-xs text-slate-300">{pack.tag_vi}</p>
-
-                    {/* Drop Rate Breakdown */}
-                    <div className="mt-3 grid grid-cols-5 gap-1 rounded-xl bg-slate-950/70 p-2 text-center font-mono text-[10px] border border-white/10">
-                      <div>
-                        <div className="text-slate-400">C</div>
-                        <div className="font-bold text-slate-200">{bpsToPct(pack.rates.common_bps)}</div>
-                      </div>
-                      <div>
-                        <div className="text-sky-400">R</div>
-                        <div className="font-bold text-sky-200">{bpsToPct(pack.rates.rare_bps)}</div>
-                      </div>
-                      <div>
-                        <div className="text-fuchsia-400">E</div>
-                        <div className="font-bold text-fuchsia-200">{bpsToPct(pack.rates.epic_bps)}</div>
-                      </div>
-                      <div>
-                        <div className="text-amber-400">L</div>
-                        <div className="font-bold text-amber-200">{bpsToPct(pack.rates.legendary_bps)}</div>
-                      </div>
-                      <div>
-                        <div className="text-rose-400">M</div>
-                        <div className="font-bold text-rose-200">{bpsToPct(pack.rates.mythic_bps)}</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={busyId !== null}
-                      onClick={() => void handleOpenPack(pack, 1)}
-                      className="rounded-xl bg-gradient-to-r from-cyan-400 to-sky-400 px-3 py-2.5 text-xs font-black text-slate-950 hover:brightness-110 disabled:opacity-50 transition"
-                    >
-                      Mở x1 ({fmtNum(pack.price)})
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId !== null}
-                      onClick={() => void handleOpenPack(pack, 10)}
-                      className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 px-3 py-2.5 text-xs font-black text-slate-950 hover:brightness-110 disabled:opacity-50 transition"
-                    >
-                      Mở x10 (-10%)
-                    </button>
-                  </div>
-                </div>
+                  {tab.icon}
+                  <span>{tab.label}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-bold ${
+                      active ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-cyan-300'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={() => scrollRail(260)}
+            aria-label="Cuộn danh mục sang phải"
+            className="hidden sm:flex w-9 h-10 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 items-center justify-center shrink-0 transition"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Search + Rarity Filter Strip */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[210px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Tìm tên vật phẩm, nguyên tố, dòng Skin (Draconic, Teyvat, Create, Voxel...)"
+              className="w-full h-10 pl-9 pr-3 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 overflow-x-auto">
+            {(
+              [
+                ['ALL', 'Tất Cả'],
+                ['Common', 'Thường'],
+                ['Rare', 'Hiếm'],
+                ['Epic', 'S+ / Sử Thi'],
+                ['Legendary', 'SS / Huyền Thoại'],
+                ['Mythic', 'SSS / Thần Thoại'],
+                ['Cosmic', 'Hữu Hạn'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => {
+                  setRarityFilter(val);
+                  setPage(1);
+                }}
+                className={`shrink-0 h-10 px-3 rounded-xl border text-xs font-extrabold transition ${
+                  rarityFilter === val
+                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Pity & Fake-Out Guarantee Banner */}
+      {activeSection === 'packs' && (
+        <div className="rounded-2xl border border-amber-400/35 bg-gradient-to-r from-amber-500/10 via-fuchsia-500/10 to-slate-900 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-sm text-amber-100">
+            <ShieldCheck className="w-5 h-5 text-amber-300 shrink-0" />
+            <span>
+              <strong>Bảo Hiểm Gacha &amp; Đột Phá 3 Tầng (Fake-Out Upgrade):</strong> Mỗi 10 lượt chắc chắn ≥1 thẻ Huyền Thoại/Thần Thoại · Mở 10 gói hiển thị đủ 50 lá!
+            </span>
+          </div>
+          {profile && onUpdateProfile && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPackSubView('3D_PACKS')}
+                className={`h-9 px-3 rounded-lg text-xs font-extrabold border transition ${
+                  packSubView === '3D_PACKS'
+                    ? 'bg-cyan-400 text-slate-950 border-cyan-300'
+                    : 'bg-slate-900 text-slate-300 border-slate-700'
+                }`}
+              >
+                54 Gói Bài 3D
+              </button>
+              <button
+                type="button"
+                onClick={() => setPackSubView('GDPT_CRAFT')}
+                className={`h-9 px-3 rounded-lg text-xs font-extrabold border transition ${
+                  packSubView === 'GDPT_CRAFT'
+                    ? 'bg-amber-400 text-slate-950 border-amber-300'
+                    : 'bg-slate-900 text-slate-300 border-slate-700'
+                }`}
+              >
+                Quà Ngày &amp; Chế Tác ATM
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* ==================================================================== */}
-      {/* SECTION 2: BỘ BÀI DỰNG SẴN (18 ARCHETYPE DECKS + 40-CARD PREVIEW)    */}
-      {/* ==================================================================== */}
-      {activeSection === 'decks' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {PREBUILT_DECKS_18.map((deck) => {
-            const owned = Boolean(deck.isFreeStarter) || ownedSet.has(deck.id);
-            const rStyle = RARITY_STYLES[deck.rarity];
-            return (
-              <div
-                key={deck.id}
-                className={`flex flex-col justify-between rounded-2xl border ${rStyle.border} bg-gradient-to-br ${deck.gradient} p-4 shadow-lg`}
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-black ${rStyle.badge}`}>
-                      {deck.archetype_vi}
-                    </span>
-                    <span className="rounded bg-slate-950/80 px-2 py-0.5 text-xs font-bold text-slate-300">
-                      {deck.cardCount} lá · {deck.difficulty_vi}
-                    </span>
-                  </div>
-                  <h3 className="text-base font-extrabold text-white">{deck.name_vi}</h3>
-                  <div className="rounded-lg border border-cyan-400/25 bg-slate-950/65 px-2.5 py-1.5 font-mono text-xs text-cyan-200">
-                    {deck.signatureEquation}
-                  </div>
-                  <p className="text-sm text-slate-300 leading-relaxed">{deck.description_vi}</p>
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    {deck.keySymbols.map((sym) => (
-                      <span
-                        key={sym}
-                        className="rounded-md border border-cyan-400/35 bg-slate-950/75 px-2 py-0.5 font-mono text-xs font-black text-cyan-200"
-                      >
-                        {sym}
-                      </span>
-                    ))}
-                  </div>
-                </div>
+      {/* =====================================================================
+          SECTION CONTENT GRIDS (PAGINATED 24 ITEMS/PAGE FOR 120FPS DOM)
+          ===================================================================== */}
+      {activeSection === 'packs' && packSubView === 'GDPT_CRAFT' && profile && onUpdateProfile ? (
+        <BoosterShopTab
+          profile={profile}
+          onUpdateProfile={onUpdateProfile}
+          onStartPackOpenSession={onStartPackOpenSession ?? (() => {})}
+        />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {/* 1. 54 3D BOOSTER PACKS */}
+            {activeSection === 'packs' &&
+              (pagedItems as Phase2Pack3DItem[]).map((pack) => (
+                <Pack3DTiltCard
+                  key={pack.id}
+                  pack={pack}
+                  busyKey={busyId}
+                  onOpen={handleOpenPack3D}
+                />
+              ))}
 
-                <div className="mt-4 pt-3 border-t border-white/10 space-y-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      adaptiveAudio.playSfx('ui_click');
-                      setPreviewDeck(deck);
-                    }}
-                    className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-400/40 bg-slate-950/70 hover:bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition"
+            {/* 2. 54 PREBUILT 40-CARD CHEMICAL DECKS */}
+            {activeSection === 'decks' &&
+              (pagedItems as PrebuiltDeckCatalogItem[]).map((deck) => {
+                const owned = isOwned(deck.id, deck.isFreeStarter || deck.price === 0);
+                return (
+                  <div
+                    key={deck.id}
+                    className={`rounded-2xl border border-slate-700/80 bg-gradient-to-br ${deck.gradient} p-4 flex flex-col justify-between gap-3.5 shadow-lg hover:border-cyan-400/60 transition`}
                   >
-                    <Eye className="h-4 w-4" />
-                    <span>Xem 40 lá &amp; Combo chủ đạo</span>
-                  </button>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${RARITY_PILL[deck.rarity]}`}>
+                          {RARITY_LABEL_VI[deck.rarity]}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-950/75 text-[11px] font-bold text-slate-200">
+                          40 Lá · {deck.difficulty_vi}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-black text-white line-clamp-1">{deck.name_vi}</h3>
+                      <div className="text-xs font-mono font-bold text-cyan-300 bg-slate-950/65 px-2.5 py-1 rounded-lg truncate">
+                        {deck.signatureEquation}
+                      </div>
+                      <p className="text-xs text-slate-300 line-clamp-2 min-h-[32px]">{deck.description_vi}</p>
+                      <div className="flex flex-wrap gap-1">
+                        {deck.keySymbols.slice(0, 5).map((s) => (
+                          <span key={s} className="px-2 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-xs font-bold text-amber-200">
+                            {s}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
 
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-sm font-black text-amber-300">
-                      {owned ? 'Đã Sở Hữu' : `${fmtNum(deck.price)} ${deck.currency}`}
-                    </span>
-                    {owned ? (
-                      <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 border border-emerald-400/45 px-3 py-2 text-xs font-black text-emerald-300">
-                        <Check className="h-4 w-4" />
-                        Sẵn Sàng Dùng
-                      </span>
-                    ) : (
+                    <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
-                        disabled={busyId === `buy:${deck.id}`}
-                        onClick={() =>
-                          void handlePurchaseGeneric({
-                            id: deck.id,
-                            name_vi: `Bộ Bài ${deck.name_vi}`,
-                            currency: deck.currency,
-                            price: deck.price,
-                          })
-                        }
-                        className="min-h-[40px] rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:brightness-110 disabled:opacity-60 transition"
+                        onClick={() => {
+                          sound.playUiClick();
+                          setPreviewDeck(deck);
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl bg-slate-950/85 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold inline-flex items-center gap-1 transition"
                       >
-                        {busyId === `buy:${deck.id}` ? 'Đang mua...' : 'Mở Khóa Bộ Bài'}
+                        <Eye className="w-3.5 h-3.5" /> 40 Lá
                       </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ==================================================================== */}
-      {/* SECTION 3: SKIN TƯỚNG & LÁ BÀI (WITH LIVE SIGNATURE FX PREVIEW)      */}
-      {/* ==================================================================== */}
-      {activeSection === 'skins' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
-          {HERO_SKIN_OFFERS.map((skin) => {
-            const owned = ownedSet.has(skin.id);
-            const rStyle = RARITY_STYLES[skin.rarity];
-            return (
-              <div
-                key={skin.id}
-                className={`flex flex-col justify-between rounded-2xl border ${rStyle.border} bg-slate-900/90 p-4`}
-              >
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${rStyle.badge}`}>
-                      {rStyle.label}
-                    </span>
-                    <span className="text-[10px] font-bold text-slate-400">{skin.kind}</span>
-                  </div>
-
-                  <div
-                    className="flex h-28 items-center justify-center rounded-xl border border-white/10"
-                    style={{
-                      background: `radial-gradient(circle at 50% 45%, ${skin.accentColor}44, #090d16 74%)`,
-                    }}
-                  >
-                    <div className="text-center">
-                      <div
-                        className="font-mono text-3xl font-black drop-shadow"
-                        style={{ color: skin.accentColor }}
+                      <button
+                        type="button"
+                        disabled={busyId === deck.id}
+                        onClick={() => {
+                          if (owned) {
+                            pushToast('info', `Bộ bài "${deck.name_vi}" đã sẵn sàng trong mục Bộ Bài!`);
+                            return;
+                          }
+                          void purchaseCatalogItem({
+                            id: deck.id,
+                            nameVi: deck.name_vi,
+                            price: deck.price,
+                            currency: deck.currency,
+                          });
+                        }}
+                        className={`flex-1 min-h-[40px] px-3 rounded-xl text-xs font-black transition ${
+                          owned
+                            ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
+                            : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                        }`}
                       >
-                        {skin.heroSymbol}
-                      </div>
-                      <div className="text-[10px] font-bold text-slate-300 mt-0.5">
-                        {skin.heroName_vi}
-                      </div>
+                        {owned
+                          ? 'Đã Sở Hữu · Sẵn Dùng'
+                          : `Mua ${fmtInt(deck.price)} ${deck.currency}`}
+                      </button>
                     </div>
                   </div>
+                );
+              })}
 
-                  <div>
-                    <h3 className="text-sm font-extrabold text-white">{skin.skinName_vi}</h3>
-                    <p className="mt-1 text-[11px] text-slate-400 leading-relaxed">
-                      {skin.description_vi}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-3 space-y-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      triggerFx(skin.fxPreviewId, {
-                        x: e.clientX,
-                        y: e.clientY,
-                        inPixels: true,
-                        intensity: 1.2,
-                      });
+            {/* 3. 54 SKINS (MOBA HERO & TCG 3D CARD) */}
+            {activeSection === 'skins' &&
+              (pagedItems as Phase2SkinItem[]).map((skin) => {
+                const owned = isOwned(skin.id, skin.price === 0);
+                const equipped = loadout.heroSkinId === skin.id;
+                const target: ShowcaseTarget = { kind: 'skin', item: skin };
+                return (
+                  <div
+                    key={skin.id}
+                    onClick={() => {
+                      sound.playUiClick();
+                      setShowcaseTarget(target);
                     }}
-                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-400/45 bg-cyan-500/10 py-1.5 text-[11px] font-bold text-cyan-200 hover:bg-cyan-500/20 transition"
+                    className="group cursor-pointer rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 flex flex-col justify-between gap-3 hover:border-amber-400/70 transition-all hover:-translate-y-0.5"
                   >
-                    <Zap className="h-3.5 w-3.5" />
-                    <span>Xem Thử Hiệu Ứng FX</span>
-                  </button>
-
-                  {owned ? (
-                    <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/40 py-2 text-center text-xs font-black text-emerald-300">
-                      Đã Sở Hữu
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busyId === `buy:${skin.id}`}
-                      onClick={() =>
-                        void handlePurchaseGeneric({
-                          id: skin.id,
-                          name_vi: skin.skinName_vi,
-                          currency: skin.currency,
-                          price: skin.price,
-                        })
-                      }
-                      className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 py-2 text-xs font-black text-slate-950 hover:brightness-110 transition"
+                    <div
+                      className="h-32 rounded-xl border border-white/15 p-3 flex flex-col justify-between relative overflow-hidden"
+                      style={{
+                        background: `linear-gradient(135deg, #090d16 0%, ${skin.accentHex}38 60%, ${skin.secondaryHex}28 100%)`,
+                      }}
                     >
-                      Mở Khóa · {fmtNum(skin.price)} {skin.currency}
-                    </button>
-                  )}
-                </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-black border ${RARITY_PILL[skin.rarity]}`}>
+                          Bậc {skin.tierBadge}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-950/75 text-[11px] font-bold text-slate-200 truncate">
+                          {skin.skinLine}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="w-14 h-14 rounded-2xl bg-slate-950/80 border-2 flex items-center justify-center text-2xl font-black shrink-0"
+                          style={{ borderColor: skin.accentHex, color: skin.accentHex }}
+                        >
+                          {skin.heroSymbol}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-300 truncate">{skin.heroNameVi}</div>
+                          <div className="text-sm font-black text-white line-clamp-2 leading-tight">{skin.nameVi}</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-400 line-clamp-2 min-h-[32px]">{skin.descVi}</p>
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className={`text-sm font-black ${skin.currency === 'ATM' ? 'text-cyan-300' : 'text-amber-300'}`}>
+                        {owned ? (equipped ? 'Đang Trang Bị' : 'Đã Sở Hữu') : `${fmtInt(skin.price)} ${skin.currency}`}
+                      </span>
+                      <span className="px-3 py-1.5 rounded-lg bg-slate-900 group-hover:bg-cyan-400 group-hover:text-slate-950 border border-slate-700 text-xs font-extrabold text-cyan-200 inline-flex items-center gap-1 transition">
+                        <Eye className="w-3.5 h-3.5" /> Thử 3D
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+            {/* 4. 54 STANDALONE SHOP VFX PACKS */}
+            {activeSection === 'vfx' &&
+              (pagedItems as Phase2ShopVfxPack[]).map((fx) => {
+                const owned = isOwned(fx.id, fx.price === 0);
+                const equipped = loadout[fx.loadoutSlot] === fx.vfxId;
+                const target: ShowcaseTarget = { kind: 'vfx', item: fx };
+                return (
+                  <div
+                    key={fx.id}
+                    onClick={() => {
+                      sound.playUiClick();
+                      setShowcaseTarget(target);
+                    }}
+                    className="group cursor-pointer rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 flex flex-col justify-between gap-3 hover:border-fuchsia-400/70 transition-all hover:-translate-y-0.5"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${RARITY_PILL[fx.rarity]}`}>
+                          {fx.inspirationTag}
+                        </span>
+                        <span className="text-[11px] font-bold text-slate-400 truncate">{fx.slotCategoryVi}</span>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
+                          style={{
+                            borderColor: fx.accentHex,
+                            backgroundColor: `${fx.accentHex}22`,
+                            color: fx.accentHex,
+                          }}
+                        >
+                          <Flame className="w-5 h-5" />
+                        </span>
+                        <h3 className="text-sm font-black text-white line-clamp-2">{fx.nameVi}</h3>
+                      </div>
+                      <p className="text-xs text-slate-400 line-clamp-2 min-h-[32px]">{fx.descVi}</p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className={`text-sm font-black ${fx.currency === 'ATM' ? 'text-cyan-300' : 'text-amber-300'}`}>
+                        {owned ? (equipped ? 'Đang Gắn' : 'Đã Sở Hữu') : `${fmtInt(fx.price)} ${fx.currency}`}
+                      </span>
+                      <span className="px-3 py-1.5 rounded-lg bg-slate-900 group-hover:bg-fuchsia-400 group-hover:text-slate-950 border border-slate-700 text-xs font-extrabold text-fuchsia-200 inline-flex items-center gap-1 transition">
+                        <Zap className="w-3.5 h-3.5" /> Thử Nổ
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+            {/* 5. 54 2D/3D ARENAS & PLAYMATS */}
+            {activeSection === 'arenas' &&
+              (pagedItems as Phase2ArenaItem[]).map((arena) => {
+                const owned = isOwned(arena.id, arena.isFreeStarter || arena.price === 0);
+                const equipped = loadout.arenaId === arena.id;
+                const target: ShowcaseTarget = { kind: 'arena', item: arena };
+                return (
+                  <div
+                    key={arena.id}
+                    onClick={() => {
+                      sound.playUiClick();
+                      setShowcaseTarget(target);
+                    }}
+                    className="group cursor-pointer rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 flex flex-col justify-between gap-3 hover:border-cyan-400/70 transition-all hover:-translate-y-0.5"
+                  >
+                    <div
+                      className="h-28 rounded-xl border border-white/15 p-3 flex flex-col justify-between"
+                      style={{ background: arena.gradientCss }}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${RARITY_PILL[arena.rarity]}`}>
+                          {arena.modeSupport}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-md bg-slate-950/75 text-[11px] font-bold text-slate-200">
+                          {arena.biomeTag}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-black text-white drop-shadow line-clamp-1">{arena.nameVi}</h3>
+                    </div>
+                    <p className="text-xs text-slate-400 line-clamp-2 min-h-[32px]">{arena.descVi}</p>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className={`text-sm font-black ${arena.currency === 'ATM' ? 'text-cyan-300' : 'text-amber-300'}`}>
+                        {owned ? (equipped ? 'Đang Trang Bị' : 'Đã Sở Hữu') : `${fmtInt(arena.price)} ${arena.currency}`}
+                      </span>
+                      <span className="px-3 py-1.5 rounded-lg bg-slate-900 group-hover:bg-cyan-400 group-hover:text-slate-950 border border-slate-700 text-xs font-extrabold text-cyan-200 inline-flex items-center gap-1 transition">
+                        <Eye className="w-3.5 h-3.5" /> Thử Bàn
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+            {/* 6. 54 3D CARD BACKS */}
+            {activeSection === 'cardbacks' &&
+              (pagedItems as Phase2CardBackItem[]).map((cb) => {
+                const owned = isOwned(cb.id, cb.isFreeStarter || cb.price === 0);
+                const equipped = loadout.cardBackId === cb.id;
+                const target: ShowcaseTarget = { kind: 'cardback', item: cb };
+                return (
+                  <div
+                    key={cb.id}
+                    onClick={() => {
+                      sound.playUiClick();
+                      setShowcaseTarget(target);
+                    }}
+                    className="group cursor-pointer rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 flex flex-col justify-between gap-3 hover:border-amber-400/70 transition-all hover:-translate-y-0.5"
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <div
+                        className="w-16 h-24 rounded-xl border-2 flex items-center justify-center text-2xl shrink-0 shadow-lg"
+                        style={{ background: cb.gradientCss, borderColor: cb.accentHex }}
+                      >
+                        {cb.emblemSymbol}
+                      </div>
+                      <div className="min-w-0 space-y-1">
+                        <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${RARITY_PILL[cb.rarity]}`}>
+                          {cb.materialTag}
+                        </span>
+                        <h3 className="text-sm font-black text-white line-clamp-2">{cb.nameVi}</h3>
+                        <p className="text-xs text-slate-400 line-clamp-2">{cb.descVi}</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className={`text-sm font-black ${cb.currency === 'ATM' ? 'text-cyan-300' : 'text-amber-300'}`}>
+                        {owned ? (equipped ? 'Đang Trang Bị' : 'Đã Sở Hữu') : `${fmtInt(cb.price)} ${cb.currency}`}
+                      </span>
+                      <span className="px-3 py-1.5 rounded-lg bg-slate-900 group-hover:bg-amber-400 group-hover:text-slate-950 border border-slate-700 text-xs font-extrabold text-amber-200 inline-flex items-center gap-1 transition">
+                        <Eye className="w-3.5 h-3.5" /> Xoay 3D
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+            {/* 7. 54 PROCEDURAL WEB AUDIO BGM TRACKS */}
+            {activeSection === 'audio' &&
+              (pagedItems as Phase2BgmTrack[]).map((bgm) => {
+                const owned = isOwned(bgm.id, bgm.isFreeStarter || bgm.priceElc === 0) || isOwned(bgm.shopItemId, false);
+                const equipped = loadout.bgmId === bgm.id;
+                const isAudition = playingBgmId === bgm.id;
+                return (
+                  <div
+                    key={bgm.id}
+                    className="rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 flex flex-col justify-between gap-3 hover:border-cyan-400/60 transition"
+                  >
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${RARITY_PILL[bgm.rarity]}`}>
+                          {bgm.bpm} BPM
+                        </span>
+                        <span className="text-[11px] font-bold text-cyan-300 truncate">{bgm.genreVi}</span>
+                      </div>
+                      <h3 className="text-sm font-black text-white line-clamp-1">{bgm.name_vi}</h3>
+                      <p className="text-xs text-slate-400 line-clamp-2 min-h-[32px]">
+                        {bgm.subtitle_vi} · {bgm.mood_vi}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sound.playUiClick();
+                          adaptiveAudio.unlock();
+                          if (isAudition) {
+                            adaptiveAudio.stopBgm();
+                            setPlayingBgmId(null);
+                          } else {
+                            adaptiveAudio.setLobbyTrack(bgm.id, true);
+                            setPlayingBgmId(bgm.id);
+                          }
+                        }}
+                        className={`min-h-[38px] px-3 rounded-xl border text-xs font-extrabold inline-flex items-center gap-1 transition ${
+                          isAudition
+                            ? 'bg-rose-500/20 border-rose-400 text-rose-200'
+                            : 'bg-slate-900 border-slate-700 text-cyan-200 hover:border-cyan-400'
+                        }`}
+                      >
+                        {isAudition ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                        <span>{isAudition ? 'Dừng' : 'Nghe'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyId === bgm.id}
+                        onClick={() => {
+                          const target: ShowcaseTarget = { kind: 'bgm', item: bgm };
+                          if (owned) {
+                            equipShowcaseTarget(target);
+                          } else {
+                            void purchaseCatalogItem({
+                              id: bgm.id,
+                              nameVi: bgm.name_vi,
+                              price: bgm.priceElc,
+                              currency: 'ELC',
+                              onSuccessEquip: () => equipShowcaseTarget(target),
+                            });
+                          }
+                        }}
+                        className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-black transition ${
+                          equipped
+                            ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-200'
+                            : owned
+                              ? 'bg-cyan-400 text-slate-950'
+                              : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                        }`}
+                      >
+                        {equipped ? 'Đang Phát' : owned ? 'Trang Bị' : `${fmtInt(bgm.priceElc)} ELC`}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+            {/* 8. 54 SYSTEM-WIDE UI THEMES */}
+            {activeSection === 'themes' &&
+              (pagedItems as Phase2UiTheme[]).map((theme) => {
+                const owned = isOwned(theme.id, theme.isFreeStarter || theme.price === 0);
+                const equipped = loadout.themeId === theme.id;
+                const target: ShowcaseTarget = { kind: 'theme', item: theme };
+                return (
+                  <div
+                    key={theme.id}
+                    onClick={() => {
+                      sound.playUiClick();
+                      setShowcaseTarget(target);
+                    }}
+                    className="group cursor-pointer rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 flex flex-col justify-between gap-3 hover:border-fuchsia-400/70 transition-all hover:-translate-y-0.5"
+                  >
+                    <div
+                      className="h-24 rounded-xl border border-white/15 p-3 flex flex-col justify-between"
+                      style={{ background: theme.previewGradient }}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${RARITY_PILL[theme.rarity]}`}>
+                          {theme.surfaceMaterial.toUpperCase()}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <span className="w-3.5 h-3.5 rounded-full border border-white/40" style={{ backgroundColor: theme.accentPrimary }} />
+                          <span className="w-3.5 h-3.5 rounded-full border border-white/40" style={{ backgroundColor: theme.accentSecondary }} />
+                        </div>
+                      </div>
+                      <h3 className="text-sm font-black text-white line-clamp-1">{theme.nameVi}</h3>
+                    </div>
+                    <p className="text-xs text-slate-400 line-clamp-2 min-h-[32px]">{theme.descVi}</p>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className={`text-sm font-black ${theme.currency === 'ATM' ? 'text-cyan-300' : 'text-amber-300'}`}>
+                        {owned ? (equipped ? 'Đang Áp Dụng' : 'Đã Sở Hữu') : `${fmtInt(theme.price)} ${theme.currency}`}
+                      </span>
+                      <span className="px-3 py-1.5 rounded-lg bg-slate-900 group-hover:bg-fuchsia-400 group-hover:text-slate-950 border border-slate-700 text-xs font-extrabold text-fuchsia-200 inline-flex items-center gap-1 transition">
+                        <Palette className="w-3.5 h-3.5" /> Thử 5s
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+
+            {/* 9. 54 ANIMATED EMOTES, DYNAMIC AVATAR FRAMES & GLOWING TITLES */}
+            {activeSection === 'items' &&
+              (pagedItems as Phase2MiscCosmeticItem[]).map((item) => {
+                const owned = isOwned(item.id, item.isFreeStarter || item.price === 0);
+                const equipped =
+                  loadout.avatarFrameId === item.id || loadout.titleId === item.id;
+                const target: ShowcaseTarget = { kind: 'misc', item };
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => {
+                      sound.playUiClick();
+                      setShowcaseTarget(target);
+                    }}
+                    className="group cursor-pointer rounded-2xl border border-slate-700/80 bg-slate-950/90 p-4 flex flex-col justify-between gap-3 hover:border-cyan-400/70 transition-all hover:-translate-y-0.5"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div
+                        className={`w-14 h-14 rounded-2xl border-2 flex items-center justify-center text-2xl shrink-0 ${
+                          item.animationStyle === 'pulse' ? 'animate-pulse' : ''
+                        }`}
+                        style={{
+                          borderColor: item.accentHex,
+                          backgroundColor: `${item.accentHex}1f`,
+                        }}
+                      >
+                        {item.glyph}
+                      </div>
+                      <div className="min-w-0">
+                        <span className={`inline-block px-2 py-0.5 rounded-md text-[11px] font-extrabold border ${RARITY_PILL[item.rarity]}`}>
+                          {item.kindVi}
+                        </span>
+                        <h3 className="text-sm font-black text-white mt-1 line-clamp-1">{item.nameVi}</h3>
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-400 line-clamp-2 min-h-[32px]">{item.descVi}</p>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className={`text-sm font-black ${item.currency === 'ATM' ? 'text-cyan-300' : 'text-amber-300'}`}>
+                        {owned ? (equipped ? 'Đang Trang Bị' : 'Đã Sở Hữu') : `${fmtInt(item.price)} ${item.currency}`}
+                      </span>
+                      <span className="px-3 py-1.5 rounded-lg bg-slate-900 group-hover:bg-cyan-400 group-hover:text-slate-950 border border-slate-700 text-xs font-extrabold text-cyan-200 inline-flex items-center gap-1 transition">
+                        <Eye className="w-3.5 h-3.5" /> Xem
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+
+          {/* Pagination Footer */}
+          {totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800 text-sm text-slate-300">
+              <span>
+                Hiển thị {pagedItems.length} / {filteredList.length} mục (Trang {safePage}/{totalPages})
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 border border-slate-700 disabled:opacity-40 font-bold inline-flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-4 h-4" /> Trước
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 border border-slate-700 disabled:opacity-40 font-bold inline-flex items-center gap-1"
+                >
+                  Sau <ChevronRight className="w-4 h-4" />
+                </button>
               </div>
-            );
-          })}
-        </div>
+            </div>
+          )}
+        </>
       )}
 
-      {/* ==================================================================== */}
-      {/* SECTION 4: TÙY CHỈNH GIAO DIỆN (105 MỤC + LIVE PREVIEW + PAGINATION) */}
-      {/* ==================================================================== */}
-      {activeSection === 'customizations' && (
-        <CustomizationBrowserPanel
-          ownedSet={ownedSet}
-          equippedMap={equippedMap}
-          busyId={busyId}
-          playerInitials={(user?.display_name ?? 'Na').slice(0, 2).toUpperCase()}
-          onBuyItem={(item) =>
-            void handlePurchaseGeneric({
-              id: item.id,
-              serverItemId: item.shopItemId,
-              name_vi: item.name_vi,
-              currency: item.currency,
-              price: item.price,
-            })
+      {/* Interactive 2D/3D Live Showcase Modal */}
+      {showcaseTarget && (
+        <LiveShowcasePreviewModal
+          target={showcaseTarget}
+          owned={
+            showcaseTarget.kind === 'bgm'
+              ? isOwned(
+                  showcaseTarget.item.id,
+                  showcaseTarget.item.isFreeStarter || showcaseTarget.item.priceElc === 0,
+                )
+              : isOwned(
+                  showcaseTarget.item.id,
+                  ('isFreeStarter' in showcaseTarget.item && Boolean(showcaseTarget.item.isFreeStarter)) ||
+                    showcaseTarget.item.price === 0,
+                )
           }
-          onEquipItem={(item) => void handleEquipCustomization(item)}
-          onToast={pushToast}
+          equipped={isTargetEquipped(showcaseTarget)}
+          busy={busyId === showcaseTarget.item.id}
+          onClose={() => setShowcaseTarget(null)}
+          onEquip={() => equipShowcaseTarget(showcaseTarget)}
+          onBuy={() => {
+            const nameVi =
+              showcaseTarget.kind === 'bgm'
+                ? showcaseTarget.item.name_vi
+                : showcaseTarget.item.nameVi;
+            const price =
+              showcaseTarget.kind === 'bgm'
+                ? showcaseTarget.item.priceElc
+                : showcaseTarget.item.price;
+            const currency =
+              showcaseTarget.kind === 'bgm' ? 'ELC' : showcaseTarget.item.currency;
+            void purchaseCatalogItem({
+              id: showcaseTarget.item.id,
+              nameVi,
+              price,
+              currency,
+              onSuccessEquip: () => equipShowcaseTarget(showcaseTarget),
+            });
+          }}
         />
       )}
 
-      {/* ==================================================================== */}
-      {/* SECTION 5: BÀN ĐẤU 3D & LƯNG BÀI HOLOGRAM                            */}
-      {/* ==================================================================== */}
-      {activeSection === 'boards' && (
-        <div className="space-y-5">
-          {/* Interactive 3D Arena Stage Showcase */}
-          <div className="relative h-60 w-full rounded-2xl border border-cyan-500/35 bg-slate-950 overflow-hidden">
-            <TcgBoard3D
-              themeId={boardStageTheme}
-              summonPulseKey={boardPulseKey}
-              summonColor="#38BDF8"
-            />
-            <div className="relative z-10 flex h-full flex-col justify-between p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <span className="rounded-full bg-cyan-500/20 border border-cyan-400/40 px-2.5 py-0.5 text-[10px] font-black text-cyan-200">
-                    XEM TRƯỚC SÂN ĐẤU 3D WEBGL2
-                  </span>
-                  <h2 className="mt-1 text-base font-extrabold text-white">
-                    Bàn Đấu Hologram & Lưng Bài 3D
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    adaptiveAudio.playSfx('chain_link');
-                    setBoardPulseKey((k) => k + 1);
-                  }}
-                  className="rounded-xl bg-cyan-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:brightness-110 transition"
-                >
-                  Kích Hoạt Vòng Triệu Hồi
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {boardItems.slice(0, 6).map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => {
-                      adaptiveAudio.playSfx('ui_click');
-                      setBoardStageTheme(b.visualStyle.boardThemeId ?? b.id);
-                      setBoardPulseKey((k) => k + 1);
-                    }}
-                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold backdrop-blur-sm ${
-                      boardStageTheme === (b.visualStyle.boardThemeId ?? b.id)
-                        ? 'border-cyan-400 bg-cyan-500/25 text-white'
-                        : 'border-white/15 bg-slate-950/75 text-slate-300 hover:text-white'
-                    }`}
-                  >
-                    {b.name_vi}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {cardBackItems.slice(0, 10).map((cb) => {
-              const owned = cb.isFreeStarter || ownedSet.has(cb.id) || ownedSet.has(cb.shopItemId);
-              const equipped =
-                equippedMap.card_back === cb.id || equippedMap.card_back === cb.shopItemId;
-              return (
-                <div
-                  key={cb.id}
-                  className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3 flex flex-col justify-between gap-2.5"
-                >
-                  <VfxCard3D rarity={cb.rarity} className="aspect-[2/3] w-full">
-                    <div
-                      className="flex h-full w-full flex-col items-center justify-center p-2 text-center"
-                      style={{ background: cb.previewGradient }}
-                    >
-                      <Atom className="h-9 w-9 mb-1" style={{ color: cb.accentColor }} />
-                      <div className="text-[11px] font-black text-white leading-tight">
-                        {cb.name_vi}
-                      </div>
-                      <span className="mt-1 font-mono text-[9px] text-slate-300">{cb.badge_vi}</span>
-                    </div>
-                  </VfxCard3D>
-                  {owned ? (
-                    <button
-                      type="button"
-                      disabled={equipped}
-                      onClick={() => void handleEquipCustomization(cb)}
-                      className={`w-full rounded-xl py-1.5 text-[11px] font-black ${
-                        equipped
-                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                          : 'bg-cyan-400 text-slate-950'
-                      }`}
-                    >
-                      {equipped ? 'Đang Dùng' : 'Trang Bị'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handlePurchaseGeneric({
-                          id: cb.id,
-                          serverItemId: cb.shopItemId,
-                          name_vi: cb.name_vi,
-                          currency: cb.currency,
-                          price: cb.price,
-                        })
-                      }
-                      className="w-full rounded-xl bg-amber-400 py-1.5 text-[11px] font-black text-slate-950"
-                    >
-                      {fmtNum(cb.price)} {cb.currency}
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* ==================================================================== */}
-      {/* SECTION 6: GÓI NHẠC NỀN (LIVE PREVIEW & LOBBY TRACK EQUIP)           */}
-      {/* ==================================================================== */}
-      {activeSection === 'audio' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {LOBBY_BGM_TRACKS.map((track) => {
-            const owned =
-              track.isFreeStarter ||
-              ownedSet.has(track.id) ||
-              ownedSet.has(track.shopItemId);
-            const equipped = activeLobbyTrackId === track.id;
-            const previewing = previewTrackId === track.id;
-            const rStyle = RARITY_STYLES[track.rarity];
-
-            return (
-              <div
-                key={track.id}
-                className={`rounded-2xl border ${rStyle.border} bg-slate-900/90 p-4 flex flex-col justify-between gap-3`}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${rStyle.badge}`}>
-                      {rStyle.label}
-                    </span>
-                    <span className="font-mono text-[11px] font-bold text-slate-400">
-                      {track.bpm} BPM
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/35 text-fuchsia-300">
-                      <Disc3 className={`h-6 w-6 ${previewing ? 'animate-spin' : ''}`} />
-                    </div>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-extrabold text-white truncate">{track.name_vi}</h3>
-                      <p className="text-[11px] text-slate-400 truncate">{track.subtitle_vi}</p>
-                    </div>
-                  </div>
-                  <div className="text-xs text-slate-300">Sắc thái: {track.mood_vi}</div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleTogglePreviewBgm(track)}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-xl border py-2 text-xs font-bold transition ${
-                      previewing
-                        ? 'border-rose-400/60 bg-rose-500/15 text-rose-200'
-                        : 'border-cyan-400/45 bg-cyan-500/10 text-cyan-200 hover:bg-cyan-500/20'
-                    }`}
-                  >
-                    {previewing ? (
-                      <>
-                        <Square className="h-3.5 w-3.5 fill-current" />
-                        <span>Dừng</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        <span>Nghe Thử</span>
-                      </>
-                    )}
-                  </button>
-
-                  {owned ? (
-                    <button
-                      type="button"
-                      disabled={equipped}
-                      onClick={() => handleEquipBgmTrack(track)}
-                      className={`rounded-xl py-2 text-xs font-black ${
-                        equipped
-                          ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-300'
-                          : 'bg-cyan-400 text-slate-950 hover:brightness-110'
-                      }`}
-                    >
-                      {equipped ? 'Nhạc Sảnh' : 'Đặt Nhạc Sảnh'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handlePurchaseGeneric({
-                          id: track.id,
-                          serverItemId: track.shopItemId,
-                          name_vi: `Bản Nhạc ${track.name_vi}`,
-                          currency: 'ELC',
-                          price: track.priceElc,
-                        })
-                      }
-                      className="rounded-xl bg-amber-400 py-2 text-xs font-black text-slate-950 hover:brightness-110"
-                    >
-                      {fmtNum(track.priceElc)} ELC
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ==================================================================== */}
-      {/* SECTION 7: VẬT PHẨM & BIỂU CẢM                                       */}
-      {/* ==================================================================== */}
-      {activeSection === 'items' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {MISC_ITEMS_EMOTES.map((it) => {
-            const isConsumable = it.id === 'item_shard_cache_500';
-            const owned = !isConsumable && ownedSet.has(it.id);
-            const rStyle = RARITY_STYLES[it.rarity];
-            return (
-              <div
-                key={it.id}
-                className={`rounded-2xl border ${rStyle.border} bg-slate-900/90 p-4 flex flex-col justify-between gap-3`}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${rStyle.badge}`}>
-                      {it.kind_vi}
-                    </span>
-                    <span
-                      className="rounded-md bg-slate-950 px-2 py-0.5 font-mono text-[10px] font-bold"
-                      style={{ color: it.accentColor }}
-                    >
-                      {it.badge_vi}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <Crown className="h-5 w-5 shrink-0" style={{ color: it.accentColor }} />
-                    <h3 className="text-sm font-extrabold text-white">{it.name_vi}</h3>
-                  </div>
-                  <p className="text-xs text-slate-400 leading-relaxed">{it.description_vi}</p>
-                </div>
-
-                {owned ? (
-                  <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/40 py-2 text-center text-xs font-black text-emerald-300">
-                    Đã Sở Hữu
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={busyId === `buy:${it.id}`}
-                    onClick={() =>
-                      void handlePurchaseGeneric({
-                        id: it.id,
-                        name_vi: it.name_vi,
-                        currency: it.currency,
-                        price: it.price,
-                        bonusDust: isConsumable ? 50 : 0,
-                      })
-                    }
-                    className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 py-2 text-xs font-black text-slate-950 hover:brightness-110 transition"
-                  >
-                    Mua · {fmtNum(it.price)} {it.currency}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* 40-Card Prebuilt Deck Preview Modal */}
+      {/* Prebuilt 40-Card Deck Inspector Modal */}
       {previewDeck && (
         <ModalPortal
           isOpen={true}
           onClose={() => setPreviewDeck(null)}
-          ariaLabel="Xem 40 lá bộ bài mẫu"
+          ariaLabel={`Chi tiết bộ bài ${previewDeck.name_vi}`}
           maxWidthClass="max-w-3xl"
         >
-          {(() => {
-            const cards40 = resolvePrebuiltDeck40Cards(previewDeck);
-            const grouped = new Map<string, { card: (typeof cards40)[number]; count: number }>();
-            for (const c of cards40) {
-              const ex = grouped.get(c.id);
-              if (ex) ex.count += 1;
-              else grouped.set(c.id, { card: c, count: 1 });
-            }
-            const owned = Boolean(previewDeck.isFreeStarter) || ownedSet.has(previewDeck.id);
-            return (
-              <div className="rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 p-5 sm:p-6 space-y-4 max-h-[86vh] flex flex-col">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="text-xs font-black uppercase tracking-wider text-cyan-300">
-                      {previewDeck.archetype_vi} · {cards40.length} lá chuẩn
-                    </span>
-                    <h2 className="text-xl sm:text-2xl font-black text-white mt-0.5">
-                      {previewDeck.name_vi}
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewDeck(null)}
-                    className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 text-slate-300 flex items-center justify-center"
-                    aria-label="Đóng xem bộ bài"
-                  >
-                    <X className="h-5 w-5" />
-                  </button>
-                </div>
-
-                <div className="rounded-xl border border-cyan-500/35 bg-slate-950/90 p-3.5 space-y-1.5">
-                  <div className="font-mono text-sm font-black text-amber-300">
-                    {previewDeck.signatureEquation}
-                  </div>
-                  <p className="text-sm text-slate-300 leading-relaxed">
-                    <strong className="text-cyan-300">Combo chủ đạo:</strong> {previewDeck.comboGuide_vi}
-                  </p>
-                </div>
-
-                <div className="flex-1 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {Array.from(grouped.values()).map(({ card, count }) => (
-                    <div
-                      key={card.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xs font-black text-cyan-300 bg-cyan-500/15 border border-cyan-400/35 rounded px-1.5 py-0.5">
-                            {card.chemicalFormula || card.id}
-                          </span>
-                          <span className="text-sm font-bold text-white truncate">{card.name}</span>
-                        </div>
-                        <div className="text-xs text-slate-400 mt-0.5">
-                          {card.cardType}
-                          {card.atk != null ? ` · ATK ${card.atk} / DEF ${card.def ?? 0}` : ''}
-                        </div>
-                      </div>
-                      <span className="font-mono text-sm font-black text-amber-300 shrink-0">
-                        x{count}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
-                  <span className="font-mono text-base font-black text-amber-300">
-                    {owned ? 'Đã Sở Hữu' : `${fmtNum(previewDeck.price)} ${previewDeck.currency}`}
-                  </span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPreviewDeck(null)}
-                      className="min-h-[44px] px-4 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-sm font-bold text-slate-200"
-                    >
-                      Đóng
-                    </button>
-                    {!owned && (
-                      <button
-                        type="button"
-                        disabled={busyId === `buy:${previewDeck.id}`}
-                        onClick={() => {
-                          const target = previewDeck;
-                          void handlePurchaseGeneric({
-                            id: target.id,
-                            name_vi: `Bộ Bài ${target.name_vi}`,
-                            currency: target.currency,
-                            price: target.price,
-                          });
-                        }}
-                        className="min-h-[44px] px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-black transition"
-                      >
-                        Mở Khóa Ngay ({fmtNum(previewDeck.price)} {previewDeck.currency})
-                      </button>
-                    )}
-                  </div>
-                </div>
+          <div className="p-6 space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-2xl font-black text-white">{previewDeck.name_vi}</h3>
+                <p className="text-sm text-cyan-300 font-mono mt-0.5">{previewDeck.signatureEquation}</p>
               </div>
-            );
-          })()}
+              <button
+                type="button"
+                onClick={() => setPreviewDeck(null)}
+                aria-label="Đóng chi tiết bộ bài"
+                className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-200 bg-slate-950/80 border border-slate-800 rounded-xl p-3.5">
+              <strong>Chiến thuật Combo:</strong> {previewDeck.comboGuide_vi}
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {(() => {
+                const grouped = new Map<string, { card: PlayableCardDef; count: number }>();
+                for (const card of resolvePrebuiltDeck40Cards(previewDeck)) {
+                  const prev = grouped.get(card.id);
+                  if (prev) prev.count += 1;
+                  else grouped.set(card.id, { card, count: 1 });
+                }
+                return Array.from(grouped.values()).map((entry) => (
+                  <div
+                    key={entry.card.id}
+                    className="rounded-xl border border-slate-800 bg-slate-950/75 px-3 py-2 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-amber-300">
+                        {entry.card.chemicalFormula || entry.card.id}
+                      </div>
+                      <div className="text-xs text-slate-200 truncate">{entry.card.name}</div>
+                    </div>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-800 text-xs font-mono font-bold text-cyan-300">
+                      x{entry.count}
+                    </span>
+                  </div>
+                ));
+              })()}
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+              {isOwned(previewDeck.id, previewDeck.isFreeStarter || previewDeck.price === 0) ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-300 font-extrabold text-sm">
+                  <Check className="w-4 h-4" /> Đã sở hữu bộ 40 lá này
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void purchaseCatalogItem({
+                      id: previewDeck.id,
+                      nameVi: previewDeck.name_vi,
+                      price: previewDeck.price,
+                      currency: previewDeck.currency,
+                    });
+                  }}
+                  className="min-h-[44px] px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm"
+                >
+                  Mua Bộ Bài ({fmtInt(previewDeck.price)} {previewDeck.currency})
+                </button>
+              )}
+            </div>
+          </div>
         </ModalPortal>
       )}
-    </section>
+    </div>
   );
 };
-
-export default CosmeticShopV4Tab;
