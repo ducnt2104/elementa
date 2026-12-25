@@ -26,6 +26,12 @@ import {
 import { ModalPortal } from '../ui/ModalPortal';
 import { sound } from '../../audio/soundEngine';
 import {
+  emitUxFeedback,
+  isEditableTarget,
+  subscribeUxAction,
+} from '../../domain/shortcutsManager';
+import { normalizeWheelDelta } from '../../hooks/useViewportWheelPanZoom';
+import {
   Clock,
   Coins,
   FlaskConical,
@@ -79,6 +85,7 @@ export const SimplifiedTcgArena: React.FC<SimplifiedTcgArenaProps> = ({
     createInitialTcgMatch(mode, towerFloor, playerName),
   );
   const [selectedAttackerUid, setSelectedAttackerUid] = useState<string | null>(null);
+  const [focusedHandIdx, setFocusedHandIdx] = useState<number>(-1);
   const [isAnimating, setIsAnimating] = useState<boolean>(false);
   const [turnSeconds, setTurnSeconds] = useState<number>(TURN_SECONDS_LIMIT);
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
@@ -87,6 +94,7 @@ export const SimplifiedTcgArena: React.FC<SimplifiedTcgArenaProps> = ({
 
   const rewardSubmittedRef = useRef<boolean>(false);
   const timersRef = useRef<number[]>([]);
+  const handStripRef = useRef<HTMLDivElement | null>(null);
 
   const scheduleSafe = (fn: () => void, ms: number) => {
     const id = window.setTimeout(() => {
@@ -253,8 +261,103 @@ export const SimplifiedTcgArena: React.FC<SimplifiedTcgArenaProps> = ({
     if (match.phase !== 'PLAYER_TURN' || isAnimating || match.winner) return;
     sound.playUiClick();
     setSelectedAttackerUid(null);
+    setFocusedHandIdx(-1);
     setMatch((curr) => endPlayerTurn(curr));
   };
+
+  // Shift + Wheel (or plain wheel over hand strip) smooth horizontal scroll for Player Hand
+  useEffect(() => {
+    const el = handStripRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return;
+      if (el.scrollWidth <= el.clientWidth + 4) return;
+      const delta = normalizeWheelDelta(
+        e.shiftKey || Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX,
+        e.deltaMode,
+      );
+      if (Math.abs(delta) > 0 && (e.shiftKey || Math.abs(e.deltaX) < 1)) {
+        e.preventDefault();
+        el.scrollLeft += delta;
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // TCG Keyboard Controls: ArrowLeft/Right (hand selection), Enter (summon/strike), R (trigger reaction), E/Space (end turn), Escape (deselect/exit)
+  useEffect(() => {
+    const unsubUx = subscribeUxAction((payload) => {
+      if (match.winner) return;
+      if (payload.action === 'ESCAPE') {
+        payload.handled = true;
+        if (selectedAttackerUid || focusedHandIdx >= 0) {
+          setSelectedAttackerUid(null);
+          setFocusedHandIdx(-1);
+          emitUxFeedback('Đã bỏ chọn thẻ', 'Esc', 'cyan');
+        } else {
+          setShowExitConfirm((v) => !v);
+        }
+      } else if (
+        (payload.action === 'ARROW_LEFT' || payload.action === 'ARROW_RIGHT') &&
+        match.player.hand.length > 0
+      ) {
+        payload.handled = true;
+        const count = match.player.hand.length;
+        const delta = payload.action === 'ARROW_RIGHT' ? 1 : -1;
+        setFocusedHandIdx((prev) => {
+          const next = prev < 0 ? 0 : (prev + delta + count) % count;
+          const card = match.player.hand[next];
+          if (card) {
+            emitUxFeedback(
+              `Chọn bài trên tay: ${card.symbol} (${card.nameVi})`,
+              payload.action === 'ARROW_RIGHT' ? '→' : '←',
+              'cyan',
+            );
+          }
+          return next;
+        });
+      }
+    });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (match.winner || showExitConfirm) return;
+      const key = e.key.toLowerCase();
+
+      if (key === 'enter') {
+        if (selectedAttackerUid && match.enemy.board.length === 0) {
+          e.preventDefault();
+          handleDirectAttack();
+          emitUxFeedback('Tấn công trực tiếp LP đối thủ!', 'Enter', 'amber');
+        } else if (focusedHandIdx >= 0 && match.player.hand[focusedHandIdx]) {
+          e.preventDefault();
+          const card = match.player.hand[focusedHandIdx];
+          if (match.player.energy >= card.cost && match.player.board.length < TCG_MAX_BOARD_SLOTS) {
+            handleSummon(card);
+            emitUxFeedback(`Triệu hồi ${card.symbol} (${card.nameVi})`, 'Enter', 'emerald');
+          } else {
+            emitUxFeedback(`Cần ${card.cost} Mol hoặc trống ô sân`, 'Enter', 'rose');
+          }
+        }
+      } else if (key === 'r' && availableReactions.length > 0 && !isAnimating) {
+        e.preventDefault();
+        const first = availableReactions[0];
+        handleTriggerReaction(first.recipe.id);
+        emitUxFeedback(`Kích hoạt phản ứng: ${first.recipe.titleVi}`, 'R', 'amber');
+      } else if ((key === 'e' || e.code === 'Space') && match.phase === 'PLAYER_TURN' && !isAnimating) {
+        e.preventDefault();
+        handleEndTurn();
+        emitUxFeedback('Đã kết thúc lượt', e.code === 'Space' ? 'Space' : 'E', 'cyan');
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      unsubUx();
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  });
 
   const handleRematch = () => {
     sound.playUiClick();
@@ -336,6 +439,9 @@ export const SimplifiedTcgArena: React.FC<SimplifiedTcgArenaProps> = ({
                 sound.playUiClick();
                 setShowExitConfirm(true);
               }}
+              data-ux-tip="Thoát trận (Esc)"
+              data-ux-tip-pos="bottom"
+              title="Thoát trận đấu (Esc)"
               className="min-h-[44px] px-4 rounded-xl border border-rose-500/45 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-sm font-bold inline-flex items-center gap-2 transition"
             >
               <LogOut className="w-4 h-4" />
@@ -647,26 +753,32 @@ export const SimplifiedTcgArena: React.FC<SimplifiedTcgArenaProps> = ({
                 data-testid="tcg-end-turn-btn"
                 disabled={match.phase !== 'PLAYER_TURN' || isAnimating || Boolean(match.winner)}
                 onClick={handleEndTurn}
+                data-ux-tip="Kết thúc lượt (E hoặc Space)"
+                title="Kết thúc lượt hiện tại (Phím tắt: E hoặc Space)"
                 className="min-h-[52px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-110 disabled:opacity-45 text-slate-950 text-base font-black shadow-lg shadow-cyan-500/25 transition whitespace-nowrap"
               >
-                {match.phase === 'PLAYER_TURN' ? 'Kết Thúc Lượt' : 'Đang Lượt Địch...'}
+                {match.phase === 'PLAYER_TURN' ? 'Kết Thúc Lượt [E]' : 'Đang Lượt Địch...'}
               </button>
             </div>
           </div>
 
           {/* Player Hand Cards */}
           <div className="space-y-1.5">
-            <div className="text-sm font-semibold text-slate-300">
-              Bài Trên Tay ({match.player.hand.length}) — Nhấn vào thẻ đủ Mol để triệu hồi ngay:
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-slate-300">
+              <span>Bài Trên Tay ({match.player.hand.length}) — Nhấn vào thẻ đủ Mol để triệu hồi ngay:</span>
+              <span className="text-xs font-mono text-cyan-300/90">
+                ← → Chọn thẻ • Enter Triệu hồi • R Phản ứng • E/Space Qua lượt • Shift+Lăn cuộn ngang
+              </span>
             </div>
-            <div className="flex items-stretch gap-3 overflow-x-auto pb-1">
-              {match.player.hand.map((card) => {
+            <div ref={handStripRef} className="flex items-stretch gap-3 overflow-x-auto pb-1">
+              {match.player.hand.map((card, handIdx) => {
                 const canSummon =
                   match.phase === 'PLAYER_TURN' &&
                   !isAnimating &&
                   match.player.energy >= card.cost &&
                   match.player.board.length < TCG_MAX_BOARD_SLOTS;
                 const isReacting = highlightedReactionUids.has(card.uid);
+                const isKeyFocused = focusedHandIdx === handIdx;
 
                 return (
                   <button
@@ -676,11 +788,13 @@ export const SimplifiedTcgArena: React.FC<SimplifiedTcgArenaProps> = ({
                     disabled={!canSummon}
                     onClick={() => handleSummon(card)}
                     className={`min-w-[168px] max-w-[190px] shrink-0 p-3.5 rounded-2xl border-2 text-left flex flex-col justify-between gap-2 transition ${
-                      isReacting
-                        ? 'bg-amber-950/35 border-amber-400 hover:-translate-y-1 shadow-lg shadow-amber-500/20'
-                        : canSummon
-                          ? 'bg-slate-950 border-cyan-500/60 hover:border-cyan-300 hover:-translate-y-1 shadow-md'
-                          : 'bg-slate-950/50 border-slate-800 opacity-55'
+                      isKeyFocused
+                        ? 'bg-cyan-950/60 border-cyan-300 ring-2 ring-cyan-400 -translate-y-1 shadow-lg shadow-cyan-500/30'
+                        : isReacting
+                          ? 'bg-amber-950/35 border-amber-400 hover:-translate-y-1 shadow-lg shadow-amber-500/20'
+                          : canSummon
+                            ? 'bg-slate-950 border-cyan-500/60 hover:border-cyan-300 hover:-translate-y-1 shadow-md'
+                            : 'bg-slate-950/50 border-slate-800 opacity-55'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">

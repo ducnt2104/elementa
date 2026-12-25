@@ -10,15 +10,18 @@ import { sound } from '../audio/soundEngine';
 import type { PublicUser } from '../services/rustApiClient';
 import { LivingAvatarFrame } from '../vfx/LivingAvatarFrame';
 import { ModalPortal } from './ui/ModalPortal';
+import { formatShortcut } from '../domain/shortcutsManager';
 import {
   Atom,
   Bell,
   BookOpen,
   Coins,
   HelpCircle,
+  Keyboard,
   Layers,
   Maximize2,
   RotateCw,
+  Search,
   ShieldAlert,
   ShoppingBag,
   Swords,
@@ -65,6 +68,8 @@ export interface NavbarProps {
   isMuted: boolean;
   toggleMute: () => void;
   openTutorial: () => void;
+  openShortcuts?: () => void;
+  openCommandPalette?: () => void;
   openInbox: () => void;
   openAuth: () => void;
 }
@@ -193,6 +198,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   isMuted,
   toggleMute,
   openTutorial,
+  openShortcuts,
+  openCommandPalette,
   openInbox,
   openAuth,
 }) => {
@@ -345,6 +352,24 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             </button>
 
+            {/* Quick Search / Command Palette (Ctrl+K) */}
+            {openCommandPalette && (
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playUiClick();
+                  openCommandPalette();
+                }}
+                aria-label="Tìm nhanh và bảng lệnh"
+                data-ux-tip={`Tìm nhanh (${formatShortcut('Mod + K')} hoặc /)`}
+                data-ux-tip-pos="bottom"
+                title={`Tìm nhanh & Lệnh (${formatShortcut('Mod + K')} hoặc /)`}
+                className="hidden md:flex min-w-[40px] xl:min-w-[44px] min-h-[44px] items-center justify-center rounded-xl border border-slate-700 bg-slate-900/90 text-slate-200 hover:text-cyan-300 hover:border-cyan-400/50 transition shrink-0"
+              >
+                <Search className="w-5 h-5" />
+              </button>
+            )}
+
             {/* Notifications / Inbox */}
             <button
               type="button"
@@ -357,6 +382,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                   ? `Thông báo & Hộp thư (${unreadInboxCount} chưa đọc)`
                   : 'Thông báo & Hộp thư'
               }
+              data-ux-tip="Thông báo & Hộp thư"
+              data-ux-tip-pos="bottom"
               title="Thông báo & Hộp thư"
               className="hidden sm:flex relative min-w-[40px] xl:min-w-[44px] min-h-[44px] items-center justify-center rounded-xl border border-slate-700 bg-slate-900/90 text-slate-200 hover:text-white hover:border-cyan-400/50 transition shrink-0"
             >
@@ -373,6 +400,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={toggleMute}
               aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+              data-ux-tip={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+              data-ux-tip-pos="bottom"
               title={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
               className="hidden sm:flex min-w-[40px] xl:min-w-[44px] min-h-[44px] items-center justify-center rounded-xl border border-slate-700 bg-slate-900/90 text-slate-200 hover:text-white hover:border-cyan-400/50 transition shrink-0"
             >
@@ -383,18 +412,21 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </button>
 
-            {/* Manual Tutorial Help Button (?) */}
+            {/* Shortcuts Cheat Sheet & Help (?) */}
             <button
               type="button"
               onClick={() => {
                 sound.playUiClick();
-                openTutorial();
+                if (openShortcuts) openShortcuts();
+                else openTutorial();
               }}
-              aria-label="Xem hướng dẫn tân thủ"
-              title="Hướng dẫn nhanh (?)"
+              aria-label="Bảng phím tắt và hướng dẫn"
+              data-ux-tip="Phím tắt & Trợ giúp (?)"
+              data-ux-tip-pos="bottom"
+              title="Bảng tra cứu phím tắt & Hướng dẫn (?)"
               className="hidden sm:flex min-w-[40px] xl:min-w-[44px] min-h-[44px] items-center justify-center rounded-xl border border-slate-700 bg-slate-900/90 text-slate-200 hover:text-cyan-300 hover:border-cyan-400/50 transition shrink-0"
             >
-              <HelpCircle className="w-5 h-5" />
+              {openShortcuts ? <Keyboard className="w-5 h-5" /> : <HelpCircle className="w-5 h-5" />}
             </button>
 
             {/* Account Avatar */}

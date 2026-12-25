@@ -3,7 +3,14 @@
 // Conforms strictly to IUPAC standards & Vietnamese GDPT 2018 curriculum.
 // Includes 18-Column Interactive Grid, Dual-Profile Inspector, 326 Substance Catalog & Side-by-Side Element Comparison.
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  emitUxFeedback,
+  formatShortcut,
+  publishUxZoomState,
+  subscribeUxAction,
+} from '../domain/shortcutsManager';
+import { useScrollablePanZoom } from '../hooks/useViewportWheelPanZoom';
 import { ALL_ELEMENTS } from '../data/elementsData';
 import { ALL_SUBSTANCES, ChemicalSubstance, SubstanceCategory } from '../data/substancesData';
 import { PLAYABLE_CARDS } from '../data/playableCardsData';
@@ -288,6 +295,7 @@ export interface PeriodicCodexTabProps {
   onUpdateProfile?: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
   unlockedElementZ?: number[];
   onNavigateTab?: (tab: string) => void;
+  externalFocusElementZ?: number | null;
 }
 
 interface ElementGroupMilestoneDef {
@@ -333,6 +341,7 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
   onUpdateProfile,
   unlockedElementZ,
   onNavigateTab,
+  externalFocusElementZ = null,
 }) => {
   const effectiveProfile = useMemo<PlayerProfile>(
     () => propProfile ?? GameStorage.loadProfile(),
@@ -354,6 +363,81 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
   const [tableZoom, setTableZoom] = useState<number>(1);
   const [atomViewMode, setAtomViewMode] = useState<'3D' | '2D'>('3D');
   const [showMilestonesPanel, setShowMilestonesPanel] = useState<boolean>(false);
+  const periodicViewportRef = useRef<HTMLDivElement | null>(null);
+
+  const { isSpaceHeld: isPeriodicSpacePan, isPanning: isPeriodicPanning } = useScrollablePanZoom(
+    periodicViewportRef,
+    {
+      scale: tableZoom,
+      minScale: 0.65,
+      maxScale: 1.5,
+      onScaleChange: (next) => setTableZoom(next),
+      enabled: activeMainTab === 'PERIODIC_TABLE' && tableLayoutMode === '18_COLUMN',
+    },
+  );
+
+  // Sync external focus element from Command Palette (Ctrl+K)
+  useEffect(() => {
+    if (!externalFocusElementZ) return;
+    const found = ALL_ELEMENTS.find((el) => el.z === externalFocusElementZ);
+    if (found) {
+      setActiveMainTab('PERIODIC_TABLE');
+      setInspectingElement(found);
+      setHoveredElement(found);
+    }
+  }, [externalFocusElementZ]);
+
+  // Publish Periodic Table zoom state & subscribe to global Zoom / Arrow / Escape shortcuts
+  useEffect(() => {
+    if (activeMainTab !== 'PERIODIC_TABLE') return;
+    publishUxZoomState({
+      scale: tableZoom,
+      contextLabel: 'Bảng Tuần Hoàn',
+      canReset: Math.round(tableZoom * 100) !== 100,
+    });
+  }, [activeMainTab, tableZoom]);
+
+  useEffect(() => {
+    if (activeMainTab !== 'PERIODIC_TABLE') return;
+    return subscribeUxAction((payload) => {
+      if (payload.action === 'ZOOM_IN' && tableLayoutMode === '18_COLUMN') {
+        payload.handled = true;
+        setTableZoom((z) => {
+          const next = Math.min(1.5, Number((z + 0.1).toFixed(2)));
+          emitUxFeedback(`Bảng Tuần Hoàn: ${Math.round(next * 100)}%`, 'Mod + +', 'cyan');
+          return next;
+        });
+      } else if (payload.action === 'ZOOM_OUT' && tableLayoutMode === '18_COLUMN') {
+        payload.handled = true;
+        setTableZoom((z) => {
+          const next = Math.max(0.65, Number((z - 0.1).toFixed(2)));
+          emitUxFeedback(`Bảng Tuần Hoàn: ${Math.round(next * 100)}%`, 'Mod + -', 'cyan');
+          return next;
+        });
+      } else if (payload.action === 'ZOOM_RESET' && tableLayoutMode === '18_COLUMN') {
+        payload.handled = true;
+        setTableZoom(1);
+        emitUxFeedback('Đặt lại Bảng Tuần Hoàn 100%', 'Mod + 0', 'emerald');
+      } else if (payload.action === 'ESCAPE' && inspectingElement) {
+        payload.handled = true;
+        setInspectingElement(null);
+      } else if (
+        (payload.action === 'ARROW_LEFT' || payload.action === 'ARROW_RIGHT') &&
+        (inspectingElement || hoveredElement)
+      ) {
+        payload.handled = true;
+        const current = inspectingElement || hoveredElement || ALL_ELEMENTS[0];
+        const delta = payload.action === 'ARROW_RIGHT' ? 1 : -1;
+        const nextZ = ((current.z - 1 + delta + ALL_ELEMENTS.length) % ALL_ELEMENTS.length) + 1;
+        const nextEl = ALL_ELEMENTS.find((e) => e.z === nextZ);
+        if (nextEl) {
+          if (inspectingElement) setInspectingElement(nextEl);
+          setHoveredElement(nextEl);
+          emitUxFeedback(`Nguyên tố #${nextEl.z}: ${nextEl.symbol} (${nextEl.name_vi})`, payload.action === 'ARROW_RIGHT' ? '→' : '←', 'cyan');
+        }
+      }
+    });
+  }, [activeMainTab, tableLayoutMode, inspectingElement, hoveredElement]);
   const [claimedMilestones, setClaimedMilestones] = useState<ElementCategory[]>(() =>
     loadClaimedCodexMilestones(),
   );
@@ -3503,21 +3587,34 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
                   <button
                     type="button"
                     aria-label="Thu nhỏ bảng tuần hoàn"
-                    onClick={() => setTableZoom((z) => Math.max(0.7, Number((z - 0.1).toFixed(2))))}
-                    className="p-1 rounded hover:bg-slate-800 text-slate-300"
+                    data-ux-tip={`Thu nhỏ (${formatShortcut('Mod + -')})`}
+                    title={`Thu nhỏ bảng tuần hoàn (${formatShortcut('Mod + -')} hoặc ${formatShortcut('Mod + Lăn chuột')})`}
+                    onClick={() => setTableZoom((z) => Math.max(0.65, Number((z - 0.1).toFixed(2))))}
+                    className="p-1.5 rounded hover:bg-slate-800 text-slate-300"
                   >
-                    <ZoomOut className="w-3.5 h-3.5" />
+                    <ZoomOut className="w-4 h-4" />
                   </button>
-                  <span className="min-w-[42px] text-center text-cyan-300 font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTableZoom(1);
+                      emitUxFeedback('Đặt lại Bảng Tuần Hoàn 100%', 'Mod + 0', 'emerald');
+                    }}
+                    data-ux-tip={`Đặt lại 100% (${formatShortcut('Mod + 0')})`}
+                    title={`Đặt lại tỷ lệ 100% (${formatShortcut('Mod + 0')})`}
+                    className="min-w-[46px] px-1.5 py-1 rounded hover:bg-slate-800 text-center text-cyan-300 font-bold"
+                  >
                     {Math.round(tableZoom * 100)}%
-                  </span>
+                  </button>
                   <button
                     type="button"
                     aria-label="Phóng to bảng tuần hoàn"
-                    onClick={() => setTableZoom((z) => Math.min(1.2, Number((z + 0.1).toFixed(2))))}
-                    className="p-1 rounded hover:bg-slate-800 text-slate-300"
+                    data-ux-tip={`Phóng to (${formatShortcut('Mod + +')})`}
+                    title={`Phóng to bảng tuần hoàn (${formatShortcut('Mod + +')} hoặc ${formatShortcut('Mod + Lăn chuột')})`}
+                    onClick={() => setTableZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
+                    className="p-1.5 rounded hover:bg-slate-800 text-slate-300"
                   >
-                    <ZoomIn className="w-3.5 h-3.5" />
+                    <ZoomIn className="w-4 h-4" />
                   </button>
                 </div>
               )}
@@ -3651,7 +3748,16 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
           {tableLayoutMode === '18_COLUMN' && (() => {
             const specimenElem = hoveredElement || inspectingElement || ALL_ELEMENTS[25]; // Default Fe (Z=26)
             return (
-              <div className="overflow-x-auto pb-6">
+              <div
+                ref={periodicViewportRef}
+                className={`overflow-x-auto pb-6 rounded-2xl ${
+                  isPeriodicPanning
+                    ? 'ux-panning'
+                    : isPeriodicSpacePan
+                      ? 'ux-pan-ready'
+                      : ''
+                }`}
+              >
                 <div
                   className="bg-navy/40 p-4 rounded-2xl border border-navy-light/50 space-y-3 origin-top-left transition-transform"
                   style={{
@@ -3660,7 +3766,7 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
                   }}
                 >
                   {/* Table Subtitle & Quick Stats */}
-                  <div className="flex items-center justify-between text-xs font-mono text-ivory-muted/70 px-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-ivory-muted/70 px-1">
                     <div className="flex items-center gap-3">
                       <span className="text-cyan-ion font-bold flex items-center gap-1.5">
                         <Sparkles className="w-4 h-4" /> BẢNG TUẦN HOÀN NGUYÊN TỐ HÓA HỌC (CHUẨN QUỐC TẾ IUPAC)
@@ -3672,8 +3778,8 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
                       <span className="text-ivory-muted/30">•</span>
                       <span>18 Cột nhóm (1 - 18)</span>
                     </div>
-                    <div className="text-[11px] text-ivory-muted/60 italic">
-                      * Rê chuột để xem nhanh thông tin ô • Nhấn vào ô để mở mô phỏng Bohr 3D
+                    <div className="text-xs text-cyan-200/80">
+                      Ctrl + Lăn chuột: Zoom • Shift + Lăn: Cuộn ngang • Giữ Space / Chuột giữa + Kéo: Pan • ← →: Chuyển nguyên tố
                     </div>
                   </div>
 

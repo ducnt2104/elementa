@@ -1,7 +1,13 @@
 // src/components/deck/TacticalDeckBuilderTab.tsx
 // Comprehensive Yu-Gi-Oh! Inspired Tactical 40-60 Card Deck Builder
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import {
+  emitUxFeedback,
+  formatShortcut,
+  publishUxHistoryState,
+  subscribeUxAction,
+} from '../../domain/shortcutsManager';
 import { PlayerProfile, DuelDeckConfig } from '../../domain/types';
 import { PLAYABLE_CARDS, getPlayableCardById, getAllPlayableCards } from '../../data/playableCardsData';
 import { PlayableCardDef, CardType, ChemicalAttribute, CardRarity } from '../../domain/cardGameTypes';
@@ -49,8 +55,16 @@ import {
   ChevronLeft,
   ChevronRight,
   Atom,
-  Maximize2
+  Maximize2,
+  Undo2,
+  Redo2
 } from 'lucide-react';
+
+interface DeckHistorySnapshot {
+  main: string[];
+  extra: string[];
+  side: string[];
+}
 
 interface TacticalDeckBuilderTabProps {
   profile: PlayerProfile;
@@ -75,14 +89,79 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
   const [mainDeckCardIds, setMainDeckCardIds] = useState<string[]>([...(activeSlot?.mainDeck || [])]);
   const [extraDeckCardIds, setExtraDeckCardIds] = useState<string[]>([...(activeSlot?.extraDeck || [])]);
   const [sideDeckCardIds, setSideDeckCardIds] = useState<string[]>([...(activeSlot?.sideDeck || [])]);
+  const [undoStack, setUndoStack] = useState<DeckHistorySnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<DeckHistorySnapshot[]>([]);
+  const [clipboardCardId, setClipboardCardId] = useState<string | null>(null);
   const [duplicateTargetIndex, setDuplicateTargetIndex] = useState<number>(0);
   const [targetDeckSection, setTargetDeckSection] = useState<'AUTO' | 'SIDE'>('AUTO');
   const [selectedFormat, setSelectedFormat] = useState<TournamentFormat>('STANDARD_GDPT');
+
+  const pushDeckSnapshot = useCallback(
+    (nextMain: string[], nextExtra: string[], nextSide: string[]) => {
+      setUndoStack((prev) => [
+        ...prev.slice(-49),
+        {
+          main: [...mainDeckCardIds],
+          extra: [...extraDeckCardIds],
+          side: [...sideDeckCardIds],
+        },
+      ]);
+      setRedoStack([]);
+      setMainDeckCardIds(nextMain);
+      setExtraDeckCardIds(nextExtra);
+      setSideDeckCardIds(nextSide);
+    },
+    [mainDeckCardIds, extraDeckCardIds, sideDeckCardIds],
+  );
+
+  const handleUndo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    setRedoStack((prev) => [
+      ...prev.slice(-49),
+      { main: [...mainDeckCardIds], extra: [...extraDeckCardIds], side: [...sideDeckCardIds] },
+    ]);
+    setUndoStack((prev) => prev.slice(0, -1));
+    setMainDeckCardIds(previous.main);
+    setExtraDeckCardIds(previous.extra);
+    setSideDeckCardIds(previous.side);
+    sound.playCardSelect();
+    emitUxFeedback('Hoàn tác chỉnh sửa bộ bài', 'Mod + Z', 'amber');
+  }, [undoStack, mainDeckCardIds, extraDeckCardIds, sideDeckCardIds]);
+
+  const handleRedo = useCallback(() => {
+    if (redoStack.length === 0) return;
+    const nextSnap = redoStack[redoStack.length - 1];
+    setUndoStack((prev) => [
+      ...prev.slice(-49),
+      { main: [...mainDeckCardIds], extra: [...extraDeckCardIds], side: [...sideDeckCardIds] },
+    ]);
+    setRedoStack((prev) => prev.slice(0, -1));
+    setMainDeckCardIds(nextSnap.main);
+    setExtraDeckCardIds(nextSnap.extra);
+    setSideDeckCardIds(nextSnap.side);
+    sound.playCardSelect();
+    emitUxFeedback('Làm lại thao tác bộ bài', 'Mod + Shift + Z', 'amber');
+  }, [redoStack, mainDeckCardIds, extraDeckCardIds, sideDeckCardIds]);
+
+  // Publish live Undo/Redo availability to global QuickControlsDock
+  useEffect(() => {
+    publishUxHistoryState({
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0,
+      contextLabel: 'Bộ Bài TCG',
+    });
+    return () => {
+      publishUxHistoryState({ canUndo: false, canRedo: false });
+    };
+  }, [undoStack.length, redoStack.length]);
 
   // Sync when active slot index changes
   const handleSelectSlot = (idx: number) => {
     sound.playCardSelect();
     setActiveSlotIndex(idx);
+    setUndoStack([]);
+    setRedoStack([]);
     const target = deckSlots[idx];
     if (target) {
       setDeckName(target.name);
@@ -270,7 +349,7 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
         return;
       }
       sound.playCardSelect();
-      setSideDeckCardIds([...sideDeckCardIds, card.id]);
+      pushDeckSnapshot(mainDeckCardIds, extraDeckCardIds, [...sideDeckCardIds, card.id]);
       showNotice(`Đã thêm [${card.name}] vào Side Deck!`);
       return;
     }
@@ -290,7 +369,7 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
         return;
       }
       sound.playCardSelect();
-      setExtraDeckCardIds([...extraDeckCardIds, card.id]);
+      pushDeckSnapshot(mainDeckCardIds, [...extraDeckCardIds, card.id], sideDeckCardIds);
     } else {
       if (mainDeckCardIds.length >= MAX_MAIN_DECK_CARDS) {
         sound.playErrorFizzle();
@@ -298,7 +377,7 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
         return;
       }
       sound.playCardSelect();
-      setMainDeckCardIds([...mainDeckCardIds, card.id]);
+      pushDeckSnapshot([...mainDeckCardIds, card.id], extraDeckCardIds, sideDeckCardIds);
     }
   };
 
@@ -307,21 +386,21 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
     sound.playCardSelect();
     const updated = [...mainDeckCardIds];
     updated.splice(index, 1);
-    setMainDeckCardIds(updated);
+    pushDeckSnapshot(updated, extraDeckCardIds, sideDeckCardIds);
   };
 
   const handleRemoveExtraCard = (index: number) => {
     sound.playCardSelect();
     const updated = [...extraDeckCardIds];
     updated.splice(index, 1);
-    setExtraDeckCardIds(updated);
+    pushDeckSnapshot(mainDeckCardIds, updated, sideDeckCardIds);
   };
 
   const handleRemoveSideCard = (index: number) => {
     sound.playCardSelect();
     const updated = [...sideDeckCardIds];
     updated.splice(index, 1);
-    setSideDeckCardIds(updated);
+    pushDeckSnapshot(mainDeckCardIds, extraDeckCardIds, updated);
   };
 
   const handleSwapWithSideDeck = (origCardId: string, sideCardId: string) => {
@@ -412,9 +491,7 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
     const preset = PREBUILT_DECKS.find(p => p.id === presetId);
     if (!preset) return;
     setDeckName(preset.name);
-    setMainDeckCardIds([...preset.mainDeck]);
-    setExtraDeckCardIds([...preset.extraDeck]);
-    setSideDeckCardIds([...(preset.sideDeck || [])]);
+    pushDeckSnapshot([...preset.mainDeck], [...preset.extraDeck], [...(preset.sideDeck || [])]);
 
     // Check ownership of cards in preset
     const presetCounts: Record<string, number> = {};
@@ -494,6 +571,96 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
     setNotification(msg);
     setTimeout(() => setNotification(null), 3000);
   };
+
+  // Wire Centralized Shortcuts for Deck Builder:
+  // Undo (Ctrl+Z), Redo (Ctrl+Shift+Z / Ctrl+Y), Copy (Ctrl+C), Paste (Ctrl+V),
+  // Duplicate (Ctrl+D), Delete/Backspace, Escape, Arrow Keys Navigation
+  useEffect(() => {
+    return subscribeUxAction((payload) => {
+      if (payload.action === 'UNDO') {
+        payload.handled = true;
+        handleUndo();
+      } else if (payload.action === 'REDO') {
+        payload.handled = true;
+        handleRedo();
+      } else if (payload.action === 'COPY') {
+        const target = selectedInspectCard || hoverInspectCard;
+        if (!target) return;
+        payload.handled = true;
+        setClipboardCardId(target.id);
+        emitUxFeedback(`Đã sao chép lá bài: ${target.name}`, 'Mod + C', 'cyan');
+      } else if (payload.action === 'PASTE') {
+        if (!clipboardCardId) return;
+        const card = getPlayableCardById(clipboardCardId);
+        if (!card) return;
+        payload.handled = true;
+        handleAddCard(card, 'AUTO');
+        emitUxFeedback(`Đã dán lá bài: ${card.name}`, 'Mod + V', 'emerald');
+      } else if (payload.action === 'DUPLICATE') {
+        const target = selectedInspectCard || hoverInspectCard;
+        if (!target) return;
+        payload.handled = true;
+        handleAddCard(target, 'AUTO');
+        emitUxFeedback(`Nhân bản lá bài: ${target.name}`, 'Mod + D', 'emerald');
+      } else if (payload.action === 'DELETE') {
+        const target = selectedInspectCard;
+        if (!target) return;
+        const inDeck = (deckCardCounts[target.id] || 0) > 0;
+        if (!inDeck) return;
+        payload.handled = true;
+        handleRemoveCardById(target.id);
+        emitUxFeedback(`Đã xóa 1 bản [${target.name}] khỏi bộ bài`, 'Delete', 'rose');
+      } else if (payload.action === 'ESCAPE') {
+        if (isDetailModalOpen || showDeepScienceInspector || isExportModalOpen || isImportModalOpen || selectedInspectCard) {
+          payload.handled = true;
+          setIsDetailModalOpen(false);
+          setShowDeepScienceInspector(false);
+          setIsExportModalOpen(false);
+          setIsImportModalOpen(false);
+          setSelectedInspectCard(null);
+          emitUxFeedback('Đã bỏ chọn thẻ', 'Esc', 'cyan');
+        }
+      } else if (
+        payload.action === 'ARROW_LEFT' ||
+        payload.action === 'ARROW_RIGHT' ||
+        payload.action === 'ARROW_UP' ||
+        payload.action === 'ARROW_DOWN'
+      ) {
+        if (paginatedCatalog.length === 0) return;
+        payload.handled = true;
+        const curIdx = selectedInspectCard
+          ? paginatedCatalog.findIndex((c) => c.id === selectedInspectCard.id)
+          : -1;
+        const step =
+          payload.action === 'ARROW_RIGHT'
+            ? 1
+            : payload.action === 'ARROW_LEFT'
+              ? -1
+              : payload.action === 'ARROW_DOWN'
+                ? 4
+                : -4;
+        const nextIdx =
+          curIdx < 0
+            ? 0
+            : (curIdx + step + paginatedCatalog.length) % paginatedCatalog.length;
+        const nextCard = paginatedCatalog[nextIdx];
+        if (nextCard) {
+          setSelectedInspectCard(nextCard);
+          emitUxFeedback(
+            `Chọn thẻ: ${nextCard.name}`,
+            payload.action === 'ARROW_RIGHT'
+              ? '→'
+              : payload.action === 'ARROW_LEFT'
+                ? '←'
+                : payload.action === 'ARROW_DOWN'
+                  ? '↓'
+                  : '↑',
+            'cyan',
+          );
+        }
+      }
+    });
+  });
 
   return (
     <div className="min-h-screen bg-obsidian text-ivory p-4 max-w-7xl mx-auto flex flex-col gap-4 select-none">
@@ -710,9 +877,68 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
             </select>
           </div>
 
+          {/* Quick Undo / Redo / Duplicate / Delete Editor Controls with Shortcut Tooltips */}
+          <div className="flex items-center gap-1 bg-black/50 border border-slate-700 rounded-lg p-1">
+            <button
+              type="button"
+              disabled={undoStack.length === 0}
+              onClick={handleUndo}
+              data-ux-tip={`Hoàn tác (${formatShortcut('Mod + Z')})`}
+              title={`Hoàn tác (${formatShortcut('Mod + Z')})`}
+              className="min-h-[32px] px-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 border border-white/10 text-xs font-mono font-bold inline-flex items-center gap-1 transition"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Undo</span>
+            </button>
+            <button
+              type="button"
+              disabled={redoStack.length === 0}
+              onClick={handleRedo}
+              data-ux-tip={`Làm lại (${formatShortcut('Mod + Shift + Z')})`}
+              title={`Làm lại (${formatShortcut('Mod + Shift + Z')} / ${formatShortcut('Mod + Y')})`}
+              className="min-h-[32px] px-2 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-amber-300 border border-white/10 text-xs font-mono font-bold inline-flex items-center gap-1 transition"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Redo</span>
+            </button>
+            {selectedInspectCard && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleAddCard(selectedInspectCard, 'AUTO');
+                    emitUxFeedback(`Nhân bản: ${selectedInspectCard.name}`, 'Mod + D', 'emerald');
+                  }}
+                  data-ux-tip={`Nhân bản thẻ đang chọn (${formatShortcut('Mod + D')})`}
+                  title={`Nhân bản [${selectedInspectCard.name}] (${formatShortcut('Mod + D')})`}
+                  className="min-h-[32px] px-2 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/40 text-xs font-mono font-bold inline-flex items-center gap-1 transition"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>+1</span>
+                </button>
+                {(deckCardCounts[selectedInspectCard.id] || 0) > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleRemoveCardById(selectedInspectCard.id);
+                      emitUxFeedback(`Đã xóa 1 bản [${selectedInspectCard.name}]`, 'Delete', 'rose');
+                    }}
+                    data-ux-tip="Xóa thẻ đang chọn (Delete)"
+                    title={`Xóa 1 bản [${selectedInspectCard.name}] khỏi bộ bài (Delete / Backspace)`}
+                    className="min-h-[32px] px-2 rounded bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/40 text-xs font-mono font-bold inline-flex items-center gap-1 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>-1</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
           {/* Export Deck Code */}
           <button
             onClick={handleOpenExport}
+            data-ux-tip="Xuất mã chia sẻ bộ bài"
             className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-white/10 text-xs font-mono font-bold flex items-center gap-1 transition-all"
             title="Xuất mã chia sẻ bộ bài (Export)"
           >
@@ -1244,9 +1470,11 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
                     onMouseLeave={() => setHoverInspectCard(null)}
                     onClick={() => setSelectedInspectCard(card)}
                     className={`relative cursor-pointer transition-all flex flex-col p-1 rounded-xl border group ${
-                      maxOwned === 0
-                        ? 'bg-black/60 border-white/5 opacity-75'
-                        : 'bg-black/40 hover:bg-navy/50 border-white/10 hover:border-cyan-ion/60'
+                      selectedInspectCard?.id === card.id
+                        ? 'bg-cyan-950/60 border-cyan-300 ring-2 ring-cyan-400 shadow-lg shadow-cyan-500/25 scale-[1.02]'
+                        : maxOwned === 0
+                          ? 'bg-black/60 border-white/5 opacity-75'
+                          : 'bg-black/40 hover:bg-navy/50 border-white/10 hover:border-cyan-ion/60'
                     }`}
                   >
                     <div className="flex justify-center">

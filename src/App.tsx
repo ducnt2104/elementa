@@ -26,6 +26,21 @@ import {
 import { MobaArenaTab } from './components/moba/MobaArenaTab';
 import { MobaDebriefModal, MobaPersistedRewards } from './components/moba/MobaDebriefModal';
 import { DailyLoginModal } from './components/rewards/DailyLoginModal';
+import { CommandPaletteModal } from './components/ui/CommandPaletteModal';
+import { ShortcutsCheatSheetModal } from './components/ui/ShortcutsCheatSheetModal';
+import { QuickControlsDock } from './components/ui/QuickControlsDock';
+import {
+  classifyShortcutEvent,
+  dispatchUxAction,
+  emitUxFeedback,
+  isEditableTarget,
+  publishUxZoomState,
+  subscribeUxAction,
+} from './domain/shortcutsManager';
+import {
+  findHorizontalScrollableAncestor,
+  normalizeWheelDelta,
+} from './hooks/useViewportWheelPanZoom';
 
 import { DuelDeckConfig, PlayerProfile } from './domain/types';
 import { MobaMatchDebrief } from './game/types';
@@ -172,6 +187,12 @@ export const App: React.FC = () => {
   const [showInboxModal, setShowInboxModal] = useState<boolean>(false);
   const [inboxInitialTab, setInboxInitialTab] = useState<'inbox' | 'giftcode'>('inbox');
   const [showDailyLogin, setShowDailyLogin] = useState<boolean>(false);
+  const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
+  const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+  const [codexFocusElementZ, setCodexFocusElementZ] = useState<number | null>(null);
+  const [uiZoomScale, setUiZoomScale] = useState<number>(1);
+  const [isGlobalSpacePan, setIsGlobalSpacePan] = useState<boolean>(false);
+  const [isGlobalPanning, setIsGlobalPanning] = useState<boolean>(false);
   const [mobaDebrief, setMobaDebrief] = useState<MobaMatchDebrief | null>(null);
   const [mobaRewards, setMobaRewards] = useState<MobaPersistedRewards | null>(null);
   const [savingMobaRewards, setSavingMobaRewards] = useState<boolean>(false);
@@ -516,6 +537,277 @@ export const App: React.FC = () => {
     [updateProfile],
   );
 
+  // Global UI zoom helper (clamped 80%–130% via root font-size so sticky bars & scroll never break!)
+  const applyGlobalUiZoom = useCallback((nextScale: number, silent = false) => {
+    const clamped = Number(Math.max(0.8, Math.min(1.3, nextScale)).toFixed(2));
+    setUiZoomScale(clamped);
+    if (typeof document !== 'undefined') {
+      document.documentElement.style.fontSize = `${Math.round(16 * clamped * 10) / 10}px`;
+    }
+    publishUxZoomState({
+      scale: clamped,
+      contextLabel: 'Giao diện',
+      canReset: Math.round(clamped * 100) !== 100,
+    });
+    if (!silent) {
+      emitUxFeedback(
+        `Tỷ lệ giao diện: ${Math.round(clamped * 100)}%`,
+        clamped === 1 ? 'Mod + 0' : clamped > 1 ? 'Mod + +' : 'Mod + -',
+        clamped === 1 ? 'emerald' : 'cyan',
+      );
+    }
+  }, []);
+
+  // Cleanup root font-size on unmount
+  useEffect(() => {
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.documentElement.style.fontSize = '';
+      }
+    };
+  }, []);
+
+  // =========================================================================
+  // CENTRALIZED KEYBOARD SHORTCUTS, GLOBAL SHIFT+WHEEL, CTRL+WHEEL ZOOM & PAN
+  // =========================================================================
+  useEffect(() => {
+    // 1. Default App-level handler for global UX actions (runs after active child handlers)
+    const unsubUx = subscribeUxAction((payload) => {
+      if (payload.handled) return;
+      if (payload.action === 'OPEN_SEARCH') {
+        payload.handled = true;
+        setShowShortcutsModal(false);
+        setShowCommandPalette((v) => !v);
+      } else if (payload.action === 'OPEN_SHORTCUTS') {
+        payload.handled = true;
+        setShowCommandPalette(false);
+        setShowShortcutsModal((v) => !v);
+      } else if (payload.action === 'ESCAPE') {
+        if (showCommandPalette) {
+          payload.handled = true;
+          setShowCommandPalette(false);
+        } else if (showShortcutsModal) {
+          payload.handled = true;
+          setShowShortcutsModal(false);
+        } else if (showAuthModal) {
+          payload.handled = true;
+          setShowAuthModal(false);
+        } else if (showInboxModal) {
+          payload.handled = true;
+          setShowInboxModal(false);
+        } else if (showDailyLogin) {
+          payload.handled = true;
+          setShowDailyLogin(false);
+        } else if (showOnboarding) {
+          payload.handled = true;
+          handleDismissOrCompleteTutorial();
+        }
+      } else if (payload.action === 'ZOOM_IN') {
+        payload.handled = true;
+        applyGlobalUiZoom(uiZoomScale + 0.1);
+      } else if (payload.action === 'ZOOM_OUT') {
+        payload.handled = true;
+        applyGlobalUiZoom(uiZoomScale - 0.1);
+      } else if (payload.action === 'ZOOM_RESET') {
+        payload.handled = true;
+        applyGlobalUiZoom(1);
+      }
+    });
+
+    // 2. Centralized Keyboard Listener (ignores typing inside inputs/textareas/contenteditable)
+    let spaceHeld = false;
+    let isDraggingPage = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let startWinX = 0;
+    let startWinY = 0;
+    let panScrollTarget: HTMLElement | null = null;
+    let startTargetLeft = 0;
+    let startTargetTop = 0;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Space + Left-Click Drag Pan (only outside matches & editable fields)
+      if (
+        e.code === 'Space' &&
+        !isInActiveMatch &&
+        !isEditableTarget(e.target) &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        if (!spaceHeld) {
+          spaceHeld = true;
+          setIsGlobalSpacePan(true);
+        }
+        // Prevent browser jumping page down when user holds Space to pan
+        if (e.repeat) e.preventDefault();
+        return;
+      }
+
+      const action = classifyShortcutEvent(e);
+      if (!action) return;
+
+      // In MOBA match, let MOBA handle arrows directly for hero movement
+      if (
+        activeMatch?.game === 'MOBA' &&
+        (action === 'ARROW_UP' ||
+          action === 'ARROW_DOWN' ||
+          action === 'ARROW_LEFT' ||
+          action === 'ARROW_RIGHT')
+      ) {
+        return;
+      }
+
+      // Handle top-priority modal toggles immediately
+      if (action === 'OPEN_SEARCH') {
+        e.preventDefault();
+        setShowShortcutsModal(false);
+        setShowCommandPalette((v) => !v);
+        emitUxFeedback('Thanh Tìm Kiếm Nhanh', 'Mod + K', 'cyan');
+        return;
+      }
+
+      if (action === 'OPEN_SHORTCUTS') {
+        e.preventDefault();
+        setShowCommandPalette(false);
+        setShowShortcutsModal((v) => !v);
+        emitUxFeedback('Bảng Tra Cứu Phím Tắt', '?', 'amber');
+        return;
+      }
+
+      const handled = dispatchUxAction(action, 'keyboard');
+      if (
+        handled ||
+        action === 'ZOOM_IN' ||
+        action === 'ZOOM_OUT' ||
+        action === 'ZOOM_RESET'
+      ) {
+        e.preventDefault();
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        spaceHeld = false;
+        isDraggingPage = false;
+        setIsGlobalSpacePan(false);
+        setIsGlobalPanning(false);
+      }
+    };
+
+    // 3. Global Wheel Helper:
+    //    - NEVER blocks normal vertical scroll or 2-finger trackpad scroll!
+    //    - Shift + Wheel -> smoothly scrolls any hovered horizontal container
+    //    - Ctrl/Cmd + Wheel (outside MOBA/Periodic dedicated canvas) -> smooth global UI zoom
+    const onWheel = (e: WheelEvent) => {
+      if (e.defaultPrevented) return;
+      if (activeMatch?.game === 'MOBA') return;
+
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const step = e.deltaY < 0 ? 0.06 : -0.06;
+        applyGlobalUiZoom(uiZoomScale + step, true);
+        return;
+      }
+
+      if (e.shiftKey) {
+        const hTarget = findHorizontalScrollableAncestor(e.target);
+        if (hTarget) {
+          const delta = normalizeWheelDelta(
+            Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX,
+            e.deltaMode,
+          );
+          if (Math.abs(delta) > 0) {
+            e.preventDefault();
+            hTarget.scrollLeft += delta;
+          }
+        }
+      }
+    };
+
+    // 4. Global Middle-Click Drag & Space + Left-Click Drag Panning (outside MOBA canvas)
+    const onMouseDown = (e: MouseEvent) => {
+      if (activeMatch?.game === 'MOBA') return;
+      if (e.defaultPrevented) return;
+      const isMiddle = e.button === 1;
+      const isSpaceLeft = e.button === 0 && spaceHeld;
+      if (!isMiddle && !isSpaceLeft) return;
+
+      // Avoid hijacking middle-click on links
+      if (isMiddle && e.target instanceof HTMLElement && e.target.closest('a[href]')) return;
+
+      e.preventDefault();
+      isDraggingPage = true;
+      setIsGlobalPanning(true);
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      panScrollTarget = findHorizontalScrollableAncestor(e.target);
+      if (panScrollTarget) {
+        startTargetLeft = panScrollTarget.scrollLeft;
+        startTargetTop = panScrollTarget.scrollTop;
+      }
+      startWinX = window.scrollX;
+      startWinY = window.scrollY;
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      if (!isDraggingPage) return;
+      e.preventDefault();
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (panScrollTarget) {
+        panScrollTarget.scrollLeft = startTargetLeft - dx;
+        panScrollTarget.scrollTop = startTargetTop - dy;
+      }
+      window.scrollTo(startWinX - dx, startWinY - dy);
+    };
+
+    const onMouseUp = () => {
+      if (!isDraggingPage) return;
+      isDraggingPage = false;
+      panScrollTarget = null;
+      setIsGlobalPanning(false);
+    };
+
+    const onWindowBlur = () => {
+      spaceHeld = false;
+      isDraggingPage = false;
+      setIsGlobalSpacePan(false);
+      setIsGlobalPanning(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('blur', onWindowBlur);
+
+    return () => {
+      unsubUx();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [
+    activeMatch?.game,
+    isInActiveMatch,
+    uiZoomScale,
+    applyGlobalUiZoom,
+    showCommandPalette,
+    showShortcutsModal,
+    showAuthModal,
+    showInboxModal,
+    showDailyLogin,
+    showOnboarding,
+    handleDismissOrCompleteTutorial,
+  ]);
+
   const handleSaveDeck = useCallback(
     (deck: DuelDeckConfig) => {
       updateProfile((prev) => ({ ...prev, activeDuelDeck: deck }));
@@ -525,9 +817,9 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`min-h-[100dvh] flex flex-col bg-slate-950 text-slate-100 overflow-x-hidden ${
+      className={`min-h-[100dvh] flex flex-col bg-slate-950 text-slate-100 overflow-x-clip ${
         isInActiveMatch ? '' : 'pb-20 lg:pb-0'
-      }`}
+      } ${isGlobalPanning ? 'ux-panning' : isGlobalSpacePan ? 'ux-pan-ready' : ''}`}
     >
       {/* Server Realtime Broadcast Banner */}
       {broadcastBanner && !isInActiveMatch && (
@@ -579,6 +871,8 @@ export const App: React.FC = () => {
           soundManagerV4.setMuted(nextMute);
         }}
         openTutorial={() => setShowOnboarding(true)}
+        openShortcuts={() => setShowShortcutsModal(true)}
+        openCommandPalette={() => setShowCommandPalette(true)}
         openInbox={() => {
           setInboxInitialTab('inbox');
           setShowInboxModal(true);
@@ -649,6 +943,7 @@ export const App: React.FC = () => {
             rustUser={rustUser}
             onUpdateProfile={updateProfile}
             onNavigateCoreTab={(t) => navigateToTab(t)}
+            focusElementZ={codexFocusElementZ}
           />
         ) : activeTab === 'ADMIN' ? (
           isAdmin ? (
@@ -695,13 +990,57 @@ export const App: React.FC = () => {
         hidden={isInActiveMatch}
         onOpenRookieGuide={() => setShowOnboarding(true)}
         onOpenAudioVfx={() => {}}
-        onOpenControlsEditor={() => {}}
+        onOpenControlsEditor={() => setShowShortcutsModal(true)}
         onNavigateCodex={() => navigateToTab('CODEX')}
+      />
+
+      {/* Always-Accessible Quick Controls Dock + Instant Shortcut Visual Feedback Pill */}
+      <QuickControlsDock
+        hideDockButtons={activeMatch?.game === 'MOBA'}
+        isSpacePanReady={isGlobalSpacePan && !isInActiveMatch}
       />
 
       {/* =====================================================================
           PORTAL MODALS
           ===================================================================== */}
+      <CommandPaletteModal
+        isOpen={showCommandPalette}
+        onClose={() => setShowCommandPalette(false)}
+        isAdmin={isAdmin}
+        isMuted={settings.isMuted}
+        onNavigateTab={(tab) => navigateToTab(tab)}
+        onQuickLaunchTcg={(subMode) =>
+          handleLaunchMatch({ game: 'TCG', tcgSubMode: subMode, towerFloor: 1 })
+        }
+        onQuickLaunchMoba={(subMode) =>
+          handleLaunchMatch({ game: 'MOBA', mobaSubMode: subMode, heroId: selectedHeroId })
+        }
+        onInspectElementZ={(z) => {
+          setCodexFocusElementZ(z);
+          navigateToTab('CODEX');
+          emitUxFeedback(`Mở nguyên tố Z = ${z} trong Bảng Tuần Hoàn`, 'Enter', 'cyan');
+        }}
+        onZoomIn={() => dispatchUxAction('ZOOM_IN', 'palette')}
+        onZoomOut={() => dispatchUxAction('ZOOM_OUT', 'palette')}
+        onZoomReset={() => dispatchUxAction('ZOOM_RESET', 'palette')}
+        onToggleMute={() => {
+          const nextMute = !settings.isMuted;
+          const nextSettings = { ...settings, isMuted: nextMute };
+          setSettings(nextSettings);
+          GameStorage.saveSettings(nextSettings);
+          soundManagerV4.setMuted(nextMute);
+          emitUxFeedback(nextMute ? 'Đã tắt âm thanh' : 'Đã bật âm thanh', undefined, 'cyan');
+        }}
+        onOpenShortcuts={() => setShowShortcutsModal(true)}
+        onOpenOnboarding={() => setShowOnboarding(true)}
+      />
+
+      <ShortcutsCheatSheetModal
+        isOpen={showShortcutsModal}
+        onClose={() => setShowShortcutsModal(false)}
+        onOpenOnboarding={() => setShowOnboarding(true)}
+      />
+
       <OnboardingModal
         isOpen={showOnboarding && !isInActiveMatch}
         onComplete={handleDismissOrCompleteTutorial}

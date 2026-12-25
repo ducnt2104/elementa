@@ -13,6 +13,18 @@ import { computeJoystickInput } from '../../game/controls/virtualJoystick';
 import { ModalPortal } from '../ui/ModalPortal';
 import { sound } from '../../audio/soundEngine';
 import {
+  emitUxFeedback,
+  formatShortcut,
+  isEditableTarget,
+  publishUxZoomState,
+  subscribeUxAction,
+} from '../../domain/shortcutsManager';
+import {
+  normalizeWheelDelta,
+  wheelDeltaToZoomFactor,
+} from '../../hooks/useViewportWheelPanZoom';
+import {
+  Crosshair,
   Flame,
   Flag,
   Heart,
@@ -23,6 +35,8 @@ import {
   Sparkles,
   Sword,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 
 export type MobaArenaSubMode = 'QUICK_3MIN' | 'TACTICAL';
@@ -77,6 +91,23 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
 
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
+  const [cameraZoomPct, setCameraZoomPct] = useState<number>(100);
+  const [isCameraLocked, setIsCameraLocked] = useState<boolean>(true);
+  const [isSpacePanMode, setIsSpacePanMode] = useState<boolean>(false);
+  const [isPanningCanvas, setIsPanningCanvas] = useState<boolean>(false);
+  const panStateRef = useRef<{
+    active: boolean;
+    lastX: number;
+    lastY: number;
+    spaceHeld: boolean;
+    draggedWithSpace: boolean;
+  }>({
+    active: false,
+    lastX: 0,
+    lastY: 0,
+    spaceHeld: false,
+    draggedWithSpace: false,
+  });
   const [reactionBanner, setReactionBanner] = useState<{
     name: string;
     equation: string;
@@ -385,15 +416,176 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
     };
   }, [isActiveView, isPaused, showExitConfirm, isQuickMode, finalizeMatch]);
 
-  // Clean Keyboard Bindings: Q, W, E, R, Space + Arrows / WASD + Escape
+  // Sync MOBA camera zoom/reset helpers
+  const applyMobaZoomStep = useCallback((factor: number, screenX?: number, screenY?: number, silent = false) => {
+    const renderer = rendererRef.current;
+    if (!renderer) return;
+    const cx = screenX ?? (renderer.viewportWidth || 1280) / 2;
+    const cy = screenY ?? (renderer.viewportHeight || 720) / 2;
+    const nextZoom = renderer.zoomAtScreenPoint(factor, cx, cy);
+    const pct = Math.round(nextZoom * 100);
+    setCameraZoomPct(pct);
+    publishUxZoomState({
+      scale: nextZoom,
+      contextLabel: 'Bản đồ MOBA',
+      canReset: pct !== 100 || !renderer.cameraLocked,
+    });
+    if (!silent) {
+      emitUxFeedback(
+        `Thu phóng bản đồ: ${pct}%`,
+        factor > 1 ? 'Mod + +' : 'Mod + -',
+        'cyan',
+      );
+    }
+  }, []);
+
+  const handleResetMobaCamera = useCallback(() => {
+    const renderer = rendererRef.current;
+    const engine = engineRef.current;
+    if (!renderer) return;
+    renderer.resetCamera(engine?.playerHero?.pos);
+    setCameraZoomPct(100);
+    setIsCameraLocked(true);
+    publishUxZoomState({
+      scale: 1,
+      contextLabel: 'Bản đồ MOBA',
+      canReset: false,
+    });
+    emitUxFeedback('Đã đặt lại 100% & Khóa Camera vào Tướng', 'Mod + 0', 'emerald');
+  }, []);
+
+  // Subscribe to global Zoom/Reset/Escape shortcut actions while MOBA is active
+  useEffect(() => {
+    publishUxZoomState({ scale: 1, contextLabel: 'Bản đồ MOBA', canReset: false });
+    const unsub = subscribeUxAction((payload) => {
+      if (payload.action === 'ZOOM_IN') {
+        payload.handled = true;
+        applyMobaZoomStep(1.15);
+      } else if (payload.action === 'ZOOM_OUT') {
+        payload.handled = true;
+        applyMobaZoomStep(1 / 1.15);
+      } else if (payload.action === 'ZOOM_RESET') {
+        payload.handled = true;
+        handleResetMobaCamera();
+      }
+    });
+    return () => {
+      unsub();
+    };
+  }, [applyMobaZoomStep, handleResetMobaCamera]);
+
+  // Smooth 60fps Wheel (Cursor-Centered Zoom, Trackpad Pinch, Shift+Wheel Pan) & Middle/Space Drag Pan
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const onWheel = (e: WheelEvent) => {
+      const renderer = rendererRef.current;
+      if (!renderer) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+
+      // 1. Ctrl/Cmd + Wheel OR Trackpad Pinch-to-Zoom -> Cursor-Centered Smooth Zoom
+      if (e.ctrlKey || e.metaKey) {
+        const factor = wheelDeltaToZoomFactor(e.deltaY, e.deltaMode, true);
+        applyMobaZoomStep(factor, sx, sy, true);
+        return;
+      }
+
+      // 2. Shift + Wheel -> Horizontal Camera Pan
+      if (e.shiftKey) {
+        const delta = normalizeWheelDelta(
+          Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX,
+          e.deltaMode,
+        );
+        renderer.panByScreenDelta(-delta, 0);
+        setIsCameraLocked(false);
+        publishUxZoomState({
+          scale: renderer.zoom,
+          contextLabel: 'Bản đồ MOBA',
+          canReset: true,
+        });
+        return;
+      }
+
+      // 3. Trackpad 2-Finger 2D Pan (when horizontal delta is present)
+      if (Math.abs(e.deltaX) > 0.5) {
+        const dx = normalizeWheelDelta(e.deltaX, e.deltaMode);
+        const dy = normalizeWheelDelta(e.deltaY, e.deltaMode);
+        renderer.panByScreenDelta(-dx, -dy);
+        setIsCameraLocked(false);
+        publishUxZoomState({
+          scale: renderer.zoom,
+          contextLabel: 'Bản đồ MOBA',
+          canReset: true,
+        });
+        return;
+      }
+
+      // 4. Plain Mouse Wheel on MOBA Map -> Cursor-Centered Smooth Zoom
+      const factor = wheelDeltaToZoomFactor(e.deltaY, e.deltaMode, false);
+      applyMobaZoomStep(factor, sx, sy, true);
+    };
+
+    const onWindowMouseMove = (e: MouseEvent) => {
+      if (!panStateRef.current.active) return;
+      const renderer = rendererRef.current;
+      if (!renderer) return;
+      const dx = e.clientX - panStateRef.current.lastX;
+      const dy = e.clientY - panStateRef.current.lastY;
+      panStateRef.current.lastX = e.clientX;
+      panStateRef.current.lastY = e.clientY;
+      if (panStateRef.current.spaceHeld && (Math.abs(dx) > 1 || Math.abs(dy) > 1)) {
+        panStateRef.current.draggedWithSpace = true;
+      }
+      renderer.panByScreenDelta(dx, dy);
+      setIsCameraLocked(false);
+    };
+
+    const onWindowMouseUp = () => {
+      if (!panStateRef.current.active) return;
+      panStateRef.current.active = false;
+      setIsPanningCanvas(false);
+      const renderer = rendererRef.current;
+      if (renderer) {
+        publishUxZoomState({
+          scale: renderer.zoom,
+          contextLabel: 'Bản đồ MOBA',
+          canReset: !renderer.cameraLocked || Math.round(renderer.zoom * 100) !== 100,
+        });
+      }
+    };
+
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    window.addEventListener('mousemove', onWindowMouseMove);
+    window.addEventListener('mouseup', onWindowMouseUp);
+
+    return () => {
+      canvas.removeEventListener('wheel', onWheel);
+      window.removeEventListener('mousemove', onWindowMouseMove);
+      window.removeEventListener('mouseup', onWindowMouseUp);
+    };
+  }, [applyMobaZoomStep]);
+
+  // Clean Keyboard Bindings: Q, W, E, R, Space (tap = attack, hold+drag = pan), C (recenter) + Arrows + Escape
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (isEditableTarget(e.target)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const key = e.key.toLowerCase();
 
       if (key === 'escape') {
         e.preventDefault();
         setShowExitConfirm((v) => !v);
+        return;
+      }
+      if (key === 'c') {
+        e.preventDefault();
+        handleResetMobaCamera();
         return;
       }
       if (key === 'arrowup') {
@@ -420,18 +612,26 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
       if (key === 'q') {
         e.preventDefault();
         handleCastSkill('Q');
+        emitUxFeedback('Kỹ năng Q', 'Q', 'cyan');
       } else if (key === 'w') {
         e.preventDefault();
         handleCastSkill('W');
+        emitUxFeedback('Kỹ năng W', 'W', 'cyan');
       } else if (key === 'e') {
         e.preventDefault();
         handleCastSkill('E');
+        emitUxFeedback('Kỹ năng E', 'E', 'cyan');
       } else if (key === 'r') {
         e.preventDefault();
         handleCastSkill('R');
+        emitUxFeedback('Phản Ứng Đặc Biệt!', 'R', 'amber');
       } else if (e.code === 'Space' || key === ' ') {
         e.preventDefault();
-        handleBasicAttack();
+        if (!panStateRef.current.spaceHeld) {
+          panStateRef.current.spaceHeld = true;
+          panStateRef.current.draggedWithSpace = false;
+          setIsSpacePanMode(true);
+        }
       }
     };
 
@@ -441,16 +641,35 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
       if (key === 'arrowdown') heldKeysRef.current.delete('DOWN');
       if (key === 'arrowleft') heldKeysRef.current.delete('LEFT');
       if (key === 'arrowright') heldKeysRef.current.delete('RIGHT');
+      if (e.code === 'Space' || key === ' ') {
+        const wasDragging = panStateRef.current.draggedWithSpace;
+        panStateRef.current.spaceHeld = false;
+        panStateRef.current.draggedWithSpace = false;
+        setIsSpacePanMode(false);
+        if (!wasDragging) {
+          handleBasicAttack();
+        }
+      }
+    };
+
+    const onBlur = () => {
+      heldKeysRef.current.clear();
+      panStateRef.current.spaceHeld = false;
+      panStateRef.current.active = false;
+      setIsSpacePanMode(false);
+      setIsPanningCanvas(false);
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
       heldKeysRef.current.clear();
     };
-  }, [handleCastSkill, handleBasicAttack]);
+  }, [handleCastSkill, handleBasicAttack, handleResetMobaCamera]);
 
   // Canvas Click / Move / Attack
   const handleCanvasPointer = (clientX: number, clientY: number) => {
@@ -543,6 +762,9 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
                 setIsPaused((v) => !v);
               }}
               aria-label={isPaused ? 'Tiếp tục' : 'Tạm dừng'}
+              data-ux-tip={isPaused ? 'Tiếp tục trận' : 'Tạm dừng'}
+              data-ux-tip-pos="bottom"
+              title={isPaused ? 'Tiếp tục trận đấu' : 'Tạm dừng trận đấu'}
               className="min-h-[44px] min-w-[44px] px-3 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-100 flex items-center justify-center transition"
             >
               {isPaused ? <Play className="w-5 h-5 text-emerald-400" /> : <Pause className="w-5 h-5" />}
@@ -554,11 +776,55 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
                 sound.playUiClick();
                 setShowExitConfirm(true);
               }}
+              data-ux-tip="Thoát trận (Esc)"
+              data-ux-tip-pos="bottom"
+              title="Thoát trận đấu (Esc)"
               className="min-h-[44px] px-3.5 rounded-xl border border-rose-500/45 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-sm font-bold inline-flex items-center gap-1.5 transition"
             >
               <LogOut className="w-4 h-4" />
               <span className="hidden sm:inline">Thoát</span>
             </button>
+
+            {/* Camera Zoom & Lock Quick Strip */}
+            <div className="hidden xl:flex items-center gap-1 px-1.5 py-1 rounded-xl bg-slate-900 border border-slate-700">
+              <button
+                type="button"
+                onClick={() => applyMobaZoomStep(1 / 1.15)}
+                aria-label="Thu nhỏ bản đồ"
+                data-ux-tip={`Thu nhỏ (${formatShortcut('Mod + -')})`}
+                data-ux-tip-pos="bottom"
+                title={`Thu nhỏ bản đồ (${formatShortcut('Mod + -')} hoặc lăn chuột)`}
+                className="w-8 h-8 rounded-lg hover:bg-slate-800 text-slate-200 flex items-center justify-center transition"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={handleResetMobaCamera}
+                data-ux-tip={`Khóa Camera & 100% (${formatShortcut('Mod + 0')} / C)`}
+                data-ux-tip-pos="bottom"
+                title={`Đặt lại 100% & Khóa camera về Tướng (${formatShortcut('Mod + 0')} hoặc C)`}
+                className={`h-8 px-2 rounded-lg font-mono text-xs font-extrabold inline-flex items-center gap-1 transition ${
+                  !isCameraLocked || cameraZoomPct !== 100
+                    ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>{cameraZoomPct}%</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => applyMobaZoomStep(1.15)}
+                aria-label="Phóng to bản đồ"
+                data-ux-tip={`Phóng to (${formatShortcut('Mod + +')})`}
+                data-ux-tip-pos="bottom"
+                title={`Phóng to bản đồ (${formatShortcut('Mod + +')} hoặc lăn chuột)`}
+                className="w-8 h-8 rounded-lg hover:bg-slate-800 text-slate-200 flex items-center justify-center transition"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+            </div>
           </div>
 
           {/* Center: Score + Match Clock (03:00 countdown in Quick Mode) */}
@@ -627,6 +893,14 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
         }}
         onMouseDown={(e) => {
           e.preventDefault();
+          // Middle-click drag OR Space + Left-click drag -> Smooth Camera Pan
+          if (e.button === 1 || (e.button === 0 && panStateRef.current.spaceHeld)) {
+            panStateRef.current.active = true;
+            panStateRef.current.lastX = e.clientX;
+            panStateRef.current.lastY = e.clientY;
+            setIsPanningCanvas(true);
+            return;
+          }
           handleCanvasPointer(e.clientX, e.clientY);
         }}
         onTouchStart={(e) => {
@@ -635,7 +909,13 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
           }
         }}
         onContextMenu={(e) => e.preventDefault()}
-        className="w-full h-full block cursor-crosshair touch-none"
+        className={`w-full h-full block touch-none ${
+          isPanningCanvas
+            ? 'ux-panning'
+            : isSpacePanMode
+              ? 'ux-pan-ready'
+              : 'cursor-crosshair'
+        }`}
       />
 
       {/* Hidden/Compact Minimap Canvas (bottom-right desktop only) */}
@@ -700,6 +980,8 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
                 data-testid={`moba-skill-${slot.key}`}
                 disabled={cooling || hud.isDead}
                 onClick={() => handleCastSkill(slot.label as 'Q' | 'W' | 'E')}
+                data-ux-tip={`${sk.name} (${slot.label})`}
+                title={`${sk.name} — Phím tắt: ${slot.label}`}
                 className={`relative min-h-[64px] px-2 py-2 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition ${
                   cooling
                     ? 'bg-slate-900 border-slate-800 text-slate-400 opacity-75'
@@ -728,6 +1010,8 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
             data-testid="moba-attack-btn"
             disabled={hud.isDead}
             onClick={handleBasicAttack}
+            data-ux-tip="Đánh thường (Bấm Space) · Giữ Space + Kéo để Pan"
+            title="Đánh thường (Bấm Space). Giữ Space + Kéo chuột trái để Pan bản đồ"
             className="min-h-[64px] px-2 py-2 rounded-xl border-2 border-amber-400 bg-gradient-to-br from-amber-500 to-orange-600 hover:brightness-110 text-slate-950 flex flex-col items-center justify-center gap-1 shadow-lg transition disabled:opacity-50"
           >
             <div className="flex items-center gap-1 font-mono text-sm font-black">
@@ -743,6 +1027,8 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
             data-testid="moba-skill-r"
             disabled={hud.skills.r.cd > 0 || hud.isDead}
             onClick={() => handleCastSkill('R')}
+            data-ux-tip={`${hud.skills.r.name} (R)`}
+            title={`${hud.skills.r.name} — Phím tắt: R`}
             className={`relative min-h-[64px] px-2 py-2 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition ${
               hud.skills.r.cd > 0
                 ? 'bg-slate-900 border-slate-800 text-slate-400 opacity-75'

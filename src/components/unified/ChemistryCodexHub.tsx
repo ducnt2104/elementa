@@ -2,7 +2,7 @@
 // Consolidated Tab 4 (/codex — Cẩm Nang Hóa Học):
 // 3 clean sub-tabs: Bảng Tuần Hoàn 118 Nguyên Tố | Phản Ứng & Combo | Tài Liệu Học Tập
 
-import React, { Suspense, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import { PlayerProfile } from '../../domain/types';
 import type { PublicUser } from '../../services/rustApiClient';
 import { DailySrsTab } from '../DailySrsTab';
@@ -18,6 +18,7 @@ export interface ChemistryCodexHubProps {
   rustUser: PublicUser | null;
   onUpdateProfile: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
   onNavigateCoreTab: (tab: 'PLAY' | 'DECK' | 'REWARDS' | 'CODEX') => void;
+  focusElementZ?: number | null;
 }
 
 interface CoreComboGuide {
@@ -122,9 +123,16 @@ export const ChemistryCodexHub: React.FC<ChemistryCodexHubProps> = ({
   rustUser,
   onUpdateProfile,
   onNavigateCoreTab,
+  focusElementZ = null,
 }) => {
   const [subTab, setSubTab] = useState<'PERIODIC' | 'REACTIONS' | 'STUDY'>('PERIODIC');
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    if (focusElementZ) {
+      setSubTab('PERIODIC');
+    }
+  }, [focusElementZ]);
 
   const filteredCombos = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -213,6 +221,7 @@ export const ChemistryCodexHub: React.FC<ChemistryCodexHubProps> = ({
             profile={profile}
             onUpdateProfile={onUpdateProfile}
             unlockedElementZ={rustUser?.unlocked_elements}
+            externalFocusElementZ={focusElementZ}
             onNavigateTab={(t) => {
               const u = t.toUpperCase();
               if (u === 'DECK' || u === 'COLLECTION') onNavigateCoreTab('DECK');

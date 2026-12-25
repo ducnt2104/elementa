@@ -97,6 +97,90 @@ export function isRectInViewport(
   );
 }
 
+export const MOBA_MIN_ZOOM = 0.55;
+export const MOBA_MAX_ZOOM = 2.2;
+
+/**
+ * Clamps camera coordinates inside the playable map dimensions (handles ultra-wide / zoomed-out screens cleanly).
+ */
+export function clampCameraToMap(
+  cameraX: number,
+  cameraY: number,
+  viewportWidth: number,
+  viewportHeight: number,
+  zoom: number,
+  mapWidth: number = MAP_CONFIG.WIDTH,
+  mapHeight: number = MAP_CONFIG.HEIGHT
+): Vector2D {
+  const safeZoom = Math.max(MOBA_MIN_ZOOM, Math.min(MOBA_MAX_ZOOM, zoom || 1));
+  const halfW = (viewportWidth / 2) / safeZoom;
+  const halfH = (viewportHeight / 2) / safeZoom;
+
+  const x = halfW * 2 >= mapWidth
+    ? mapWidth / 2
+    : Math.max(halfW, Math.min(mapWidth - halfW, cameraX));
+  const y = halfH * 2 >= mapHeight
+    ? mapHeight / 2
+    : Math.max(halfH, Math.min(mapHeight - halfH, cameraY));
+
+  return { x, y };
+}
+
+/**
+ * Pure cursor-centered zoom math for 2D world camera:
+ * keeps the exact world point under `(screenX, screenY)` fixed while changing zoom.
+ */
+export function computeCameraZoomAtPoint(params: {
+  cameraX: number;
+  cameraY: number;
+  zoom: number;
+  zoomFactor: number;
+  screenX: number;
+  screenY: number;
+  viewportWidth: number;
+  viewportHeight: number;
+  mapWidth?: number;
+  mapHeight?: number;
+}): { camera: Vector2D; zoom: number } {
+  const {
+    cameraX,
+    cameraY,
+    zoom,
+    zoomFactor,
+    screenX,
+    screenY,
+    viewportWidth,
+    viewportHeight,
+    mapWidth = MAP_CONFIG.WIDTH,
+    mapHeight = MAP_CONFIG.HEIGHT,
+  } = params;
+
+  const oldZoom = Math.max(MOBA_MIN_ZOOM, Math.min(MOBA_MAX_ZOOM, zoom || 1));
+  const nextZoom = Number(
+    Math.max(MOBA_MIN_ZOOM, Math.min(MOBA_MAX_ZOOM, oldZoom * zoomFactor)).toFixed(3),
+  );
+  const cx = (viewportWidth || 1280) / 2;
+  const cy = (viewportHeight || 720) / 2;
+
+  const worldUnderCursorX = (screenX - cx) / oldZoom + cameraX;
+  const worldUnderCursorY = (screenY - cy) / oldZoom + cameraY;
+
+  const rawNextCamX = worldUnderCursorX - (screenX - cx) / nextZoom;
+  const rawNextCamY = worldUnderCursorY - (screenY - cy) / nextZoom;
+
+  const clamped = clampCameraToMap(
+    rawNextCamX,
+    rawNextCamY,
+    viewportWidth,
+    viewportHeight,
+    nextZoom,
+    mapWidth,
+    mapHeight,
+  );
+
+  return { camera: clamped, zoom: nextZoom };
+}
+
 export class MobaRenderer {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
@@ -107,6 +191,7 @@ export class MobaRenderer {
   viewportWidth: number = 800;
   viewportHeight: number = 600;
   zoom: number = 1.0;
+  cameraLocked: boolean = true;
 
   // Viewport culling bounding box (world coordinates)
   public viewBounds: ViewportBounds = {
@@ -372,6 +457,72 @@ export class MobaRenderer {
     };
   }
 
+  /**
+   * Cursor-centered zoom (Ctrl/Cmd+Wheel, trackpad pinch, or mouse wheel on battlefield).
+   */
+  public zoomAtScreenPoint(zoomFactor: number, screenX: number, screenY: number): number {
+    const result = computeCameraZoomAtPoint({
+      cameraX: this.camera.x,
+      cameraY: this.camera.y,
+      zoom: this.zoom,
+      zoomFactor,
+      screenX,
+      screenY,
+      viewportWidth: this.viewportWidth,
+      viewportHeight: this.viewportHeight,
+    });
+    this.zoom = result.zoom;
+    if (!this.cameraLocked) {
+      this.camera = result.camera;
+    } else {
+      this.camera = clampCameraToMap(
+        this.camera.x,
+        this.camera.y,
+        this.viewportWidth,
+        this.viewportHeight,
+        this.zoom,
+      );
+    }
+    this.updateViewBounds(80);
+    return this.zoom;
+  }
+
+  /**
+   * Smoothly pans the battlefield camera by screen-space pixel deltas (Middle-click drag, Space+Drag, Shift+Wheel).
+   */
+  public panByScreenDelta(dxScreen: number, dyScreen: number): void {
+    this.cameraLocked = false;
+    const safeZoom = Math.max(MOBA_MIN_ZOOM, this.zoom || 1);
+    const nextX = this.camera.x - dxScreen / safeZoom;
+    const nextY = this.camera.y - dyScreen / safeZoom;
+    this.camera = clampCameraToMap(
+      nextX,
+      nextY,
+      this.viewportWidth,
+      this.viewportHeight,
+      safeZoom,
+    );
+    this.updateViewBounds(80);
+  }
+
+  /**
+   * Resets zoom to 100% and re-locks the camera smoothly onto the player hero.
+   */
+  public resetCamera(targetPos?: Vector2D): void {
+    this.zoom = 1.0;
+    this.cameraLocked = true;
+    if (targetPos) {
+      this.camera = clampCameraToMap(
+        targetPos.x,
+        targetPos.y,
+        this.viewportWidth,
+        this.viewportHeight,
+        this.zoom,
+      );
+    }
+    this.updateViewBounds(80);
+  }
+
   public setQuality(quality: 'ULTRA' | 'BALANCED' | 'PERFORMANCE', reducedMotion: boolean = false) {
     this.graphicsQuality = quality;
     this.reducedMotion = reducedMotion;
@@ -391,19 +542,21 @@ export class MobaRenderer {
       this.triggerScreenShake(trauma);
     }
 
-    // 2. Camera Smooth Tracking on Player Hero
-    if (engine.playerHero) {
+    // 2. Camera Smooth Tracking on Player Hero (only when locked; free-pan stays where user dragged!)
+    if (engine.playerHero && this.cameraLocked) {
       const targetCam = engine.playerHero.pos;
       const lerpSpeed = 0.14;
       this.camera.x += (targetCam.x - this.camera.x) * lerpSpeed;
       this.camera.y += (targetCam.y - this.camera.y) * lerpSpeed;
-
-      // Clamp camera within map borders
-      const halfW = (this.viewportWidth / 2) / this.zoom;
-      const halfH = (this.viewportHeight / 2) / this.zoom;
-      this.camera.x = Math.max(halfW, Math.min(MAP_CONFIG.WIDTH - halfW, this.camera.x));
-      this.camera.y = Math.max(halfH, Math.min(MAP_CONFIG.HEIGHT - halfH, this.camera.y));
     }
+
+    this.camera = clampCameraToMap(
+      this.camera.x,
+      this.camera.y,
+      this.viewportWidth,
+      this.viewportHeight,
+      this.zoom,
+    );
 
     // Update active viewport bounds for high-performance culling
     this.updateViewBounds(80);
