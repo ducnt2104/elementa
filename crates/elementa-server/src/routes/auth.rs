@@ -5,6 +5,7 @@ use crate::state::AppState;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Deserialize)]
@@ -86,7 +87,7 @@ pub async fn login(
     Json(req): Json<LoginRequest>,
 ) -> AppResult<Json<AuthResponse>> {
     let email = req.email.trim().to_lowercase();
-    let user = state
+    let mut user = state
         .store
         .get_user_by_email(&email)
         .await?
@@ -104,6 +105,10 @@ pub async fn login(
         ));
     }
 
+    if user.migrate_tutorial_if_needed() {
+        let _ = state.store.update_user(&user).await;
+    }
+
     let token = issue_jwt(&user, &state.config.jwt_secret, state.config.jwt_ttl_hours)?;
     Ok(Json(AuthResponse {
         token,
@@ -111,7 +116,31 @@ pub async fn login(
     }))
 }
 
-pub async fn me(AuthUser(user): AuthUser) -> AppResult<Json<MeResponse>> {
+pub async fn me(
+    State(state): State<AppState>,
+    AuthUser(mut user): AuthUser,
+) -> AppResult<Json<MeResponse>> {
+    if user.migrate_tutorial_if_needed() {
+        let _ = state.store.update_user(&user).await;
+    }
+    Ok(Json(MeResponse {
+        user: user.to_public(),
+    }))
+}
+
+/// `PATCH /api/users/me/tutorial-complete`
+/// Marks the authenticated user's onboarding tutorial as permanently completed in MongoDB/MemoryStore.
+pub async fn complete_tutorial(
+    State(state): State<AppState>,
+    AuthUser(mut user): AuthUser,
+) -> AppResult<Json<MeResponse>> {
+    let now = Utc::now();
+    user.tutorial_completed = Some(true);
+    if user.tutorial_completed_at.is_none() {
+        user.tutorial_completed_at = Some(now);
+    }
+    user.updated_at = now;
+    state.store.update_user(&user).await?;
     Ok(Json(MeResponse {
         user: user.to_public(),
     }))

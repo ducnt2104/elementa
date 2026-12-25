@@ -12,9 +12,10 @@ use crate::rate_limit::rate_limit_middleware;
 use crate::state::AppState;
 use crate::ws::ws_upgrade_handler;
 use axum::extract::{Request, State};
-use axum::http::header::{HeaderValue, CACHE_CONTROL};
+use axum::http::header::{HeaderValue, CACHE_CONTROL, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use axum::http::StatusCode;
 use axum::middleware::{self, Next};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 use chrono::Utc;
@@ -70,17 +71,62 @@ async fn static_cache_headers_middleware(req: Request, next: Next) -> Response {
         return resp;
     }
 
-    let is_immutable_asset = path.starts_with("/assets/")
-        || path.ends_with(".wasm")
+    resp.headers_mut().insert(
+        X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+
+    let content_type = resp
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+
+    // Hard guard: never serve text/html (SPA fallback) for missing CSS/JS/WASM/source-map assets.
+    let expects_non_html_asset = path.ends_with(".css")
         || path.ends_with(".js")
-        || path.ends_with(".css");
+        || path.ends_with(".mjs")
+        || path.ends_with(".wasm")
+        || path.ends_with(".map");
+    if expects_non_html_asset && content_type.contains("text/html") {
+        let mut not_found = (StatusCode::NOT_FOUND, "Asset not found").into_response();
+        not_found.headers_mut().insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        );
+        not_found.headers_mut().insert(
+            X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        );
+        return not_found;
+    }
+
+    if path == "/sw.js" {
+        resp.headers_mut().insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("no-cache, no-store, must-revalidate"),
+        );
+        return resp;
+    }
+
+    let is_immutable_asset = resp.status().is_success()
+        && !content_type.contains("text/html")
+        && (path.starts_with("/assets/")
+            || path.ends_with(".wasm")
+            || path.ends_with(".js")
+            || path.ends_with(".css"));
 
     if is_immutable_asset {
         resp.headers_mut().insert(
             CACHE_CONTROL,
             HeaderValue::from_static("public, max-age=31536000, immutable"),
         );
-    } else if path == "/" || path.ends_with(".html") || !path.contains('.') {
+    } else if path == "/"
+        || path.ends_with(".html")
+        || !path.contains('.')
+        || content_type.contains("text/html")
+    {
         resp.headers_mut()
             .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     }
@@ -93,10 +139,12 @@ async fn static_cache_headers_middleware(req: Request, next: Next) -> Response {
 /// SSRF-hardened Audio Proxy, Static SPA hosting, Compression, CORS, Latency Telemetry, and Rate Limiting.
 pub fn build_router(state: AppState) -> Router {
     let api_routes = Router::new()
-        // Auth
+        // Auth & User Onboarding
         .route("/api/v4/auth/register", post(auth::register))
         .route("/api/v4/auth/login", post(auth::login))
         .route("/api/v4/auth/me", get(auth::me))
+        .route("/api/users/me/tutorial-complete", patch(auth::complete_tutorial))
+        .route("/api/v4/users/me/tutorial-complete", patch(auth::complete_tutorial))
         // Catalog & Search (Moka Cached + Live-Ops Merged)
         .route("/api/v4/catalog/summary", get(catalog::get_summary))
         .route("/api/v4/catalog/elements", get(catalog::get_elements))
@@ -325,13 +373,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/healthz", get(healthz));
 
     let static_dir = state.config.static_dir.clone();
+    let assets_dir = static_dir.join("assets");
     let index_html = static_dir.join("index.html");
+    let assets_service = ServeDir::new(assets_dir);
     let static_service = ServeDir::new(static_dir).fallback(ServeFile::new(index_html));
 
     let rate_limiter = state.rate_limiter.clone();
     let latency_state = state.clone();
 
     api_routes
+        .nest_service("/assets", assets_service)
         .fallback_service(static_service)
         .layer(middleware::from_fn_with_state(
             latency_state,

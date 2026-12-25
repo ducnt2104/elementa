@@ -39,6 +39,7 @@ import {
   restorePersistedTheme,
   revertPreviewTheme,
 } from '../../vfx/themeRegistry';
+import { ModalPortal } from '../ui/ModalPortal';
 
 export interface AuthV4ModalProps {
   isOpen: boolean;
@@ -244,40 +245,37 @@ export const AuthV4Modal: React.FC<AuthV4ModalProps> = ({
   const xpPct = Math.min(100, Math.round((xpIntoLevel / 500) * 100));
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-3 sm:p-5 overflow-y-auto"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Tài Khoản ELEMENTA"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalPortal
+      isOpen={isOpen}
+      onClose={onClose}
+      ariaLabel="Tài Khoản ELEMENTA"
+      maxWidthClass="max-w-md"
     >
-      <div className="relative w-full max-w-md rounded-2xl border border-cyan-500/25 bg-[#0E1624] text-ivory shadow-[0_24px_80px_rgba(0,0,0,0.65)] overflow-hidden animate-fadeIn">
+      <div className="relative w-full text-slate-100 overflow-hidden">
         {/* Top Accent Strip */}
-        <div className="h-1 w-full bg-gradient-to-r from-cyan-400 via-sky-500 to-amber-400" />
+        <div className="h-1.5 w-full bg-gradient-to-r from-cyan-400 via-sky-500 to-amber-400" />
 
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-slate-800/90 px-4 py-3.5 sm:px-5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300">
-              <KeyRound className="h-4.5 w-4.5" />
+        <div className="flex items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-cyan-300">
+              <KeyRound className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-base font-extrabold tracking-tight text-white leading-snug">
-                {user ? 'Hồ Sơ Nguyên Tử' : 'Cổng Tài Khoản'}
+              <h2 className="truncate text-xl font-extrabold tracking-tight text-white leading-snug">
+                {user ? 'Hồ Sơ Tài Khoản' : 'Đăng Nhập / Đăng Ký'}
               </h2>
-              <div className="flex items-center gap-1.5 text-[11px] font-mono">
+              <div className="flex items-center gap-1.5 text-sm font-mono">
                 {serverOnline === true ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-400">
-                    <Wifi className="h-3 w-3" /> Máy Chủ Sẵn Sàng
+                  <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                    <Wifi className="h-3.5 w-3.5" /> Máy Chủ Sẵn Sàng
                   </span>
                 ) : serverOnline === false ? (
-                  <span className="inline-flex items-center gap-1 text-amber-400">
-                    <WifiOff className="h-3 w-3" /> Chế Độ Offline
+                  <span className="inline-flex items-center gap-1.5 text-amber-400">
+                    <WifiOff className="h-3.5 w-3.5" /> Chế Độ Offline
                   </span>
                 ) : (
-                  <span className="text-slate-400">Đang kiểm tra kết nối...</span>
+                  <span className="text-slate-300">Đang kiểm tra kết nối...</span>
                 )}
               </div>
             </div>
@@ -287,24 +285,24 @@ export const AuthV4Modal: React.FC<AuthV4ModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-900/70 text-slate-400 hover:border-cyan-400/50 hover:text-white transition"
+            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-800 text-slate-200 hover:border-cyan-400/50 hover:text-white transition"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-5 space-y-4 max-h-[82vh] overflow-y-auto overflow-x-hidden">
+        <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto overflow-x-hidden">
           {errorMsg && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-200 leading-relaxed">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-rose-400 mt-0.5" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-rose-500/45 bg-rose-500/15 px-4 py-3 text-sm font-medium text-rose-200 leading-relaxed">
+              <ShieldAlert className="h-5 w-5 shrink-0 text-rose-400 mt-0.5" />
               <span className="min-w-0 break-words">{errorMsg}</span>
             </div>
           )}
 
           {statusMsg && (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-semibold text-emerald-200">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-sm font-semibold text-emerald-200">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
               <span className="min-w-0 break-words">{statusMsg}</span>
             </div>
           )}
@@ -650,7 +648,7 @@ export const AuthV4Modal: React.FC<AuthV4ModalProps> = ({
                 <button
                   type="button"
                   onClick={handleLogout}
-                  className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-xs font-extrabold text-rose-200 hover:bg-rose-500/25 transition"
+                  className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-rose-500/35 bg-rose-500/15 px-3 py-2 text-sm font-extrabold text-rose-200 hover:bg-rose-500/25 transition"
                 >
                   <LogOut className="h-4 w-4" />
                   <span>Đăng Xuất</span>
@@ -660,7 +658,7 @@ export const AuthV4Modal: React.FC<AuthV4ModalProps> = ({
           )}
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };
 

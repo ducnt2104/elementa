@@ -1,157 +1,204 @@
 // src/components/OnboardingModal.tsx
+// Compact 3-Step New Player Onboarding Modal (P2)
+// Rendered via Portal with high-contrast dark surface & backdrop blur; never repeats once dismissed.
+
 import React, { useState } from 'react';
 import { sound } from '../audio/soundEngine';
+import { ModalPortal } from './ui/ModalPortal';
 import {
-  Sparkles,
-  Layers,
-  Sword,
-  Clock,
-  Palette,
+  Swords,
+  FlaskConical,
+  Coins,
   X,
   ChevronRight,
   ChevronLeft,
-  CheckCircle2
+  CheckCircle2,
+  Sparkles,
 } from 'lucide-react';
 
-interface OnboardingModalProps {
-  onClose: () => void;
+export interface OnboardingModalProps {
+  isOpen: boolean;
+  onComplete: () => void;
+  onSkip?: () => void;
 }
 
-export const OnboardingModal: React.FC<OnboardingModalProps> = ({ onClose }) => {
-  const [currentStep, setCurrentStep] = useState(0);
+const ONBOARDING_STEPS = [
+  {
+    badge: 'Bước 1 / 3',
+    title: 'Chọn Chế Độ TCG hoặc MOBA',
+    icon: <Swords className="w-8 h-8 text-cyan-300" />,
+    description:
+      'Vào Sảnh Chiến Đấu (/play) để chọn Đấu Bài TCG (đánh theo lượt 4000 LP, hồi Năng Lượng Mol tự động) hoặc Đấu Trường MOBA (thực chiến 3 phút 60FPS).',
+    tip: 'Bấm nút "Vào Trận Nhanh" ngay tại sảnh để bắt đầu chỉ trong 1 chạm.',
+  },
+  {
+    badge: 'Bước 2 / 3',
+    title: 'Kích Hoạt Phản Ứng Hóa Học Tạo Combo',
+    icon: <FlaskConical className="w-8 h-8 text-amber-300" />,
+    description:
+      'Kết hợp 2 nguyên tố tương tác (như Na + Cl → NaCl tăng giáp, H + O → H₂O hồi máu, C + O → CO₂ thiêu đốt, Axit + Bazơ xuyên giáp) để tạo sát thương đột biến.',
+    tip: 'Thẻ có thể phản ứng sẽ tự phát sáng kèm nút "Kích Hoạt Phản Ứng" — không cần học thuộc công thức.',
+  },
+  {
+    badge: 'Bước 3 / 3',
+    title: 'Kiếm ELC / ATM Nâng Cấp Bộ Bài & Tướng',
+    icon: <Coins className="w-8 h-8 text-emerald-300" />,
+    description:
+      'Hoàn thành trận đấu, nhiệm vụ và sự kiện để nhận ELC & ATM. Tiến độ mở khóa nguyên tố được dùng chung giữa Bộ Bài TCG và Tướng MOBA.',
+    tip: 'Bạn luôn có thể xem lại hướng dẫn này bất kỳ lúc nào qua nút "?" trên thanh Header.',
+  },
+] as const;
 
-  const steps = [
-    {
-      title: '1. Thẻ Nguyên Tố',
-      icon: <Sparkles className="w-8 h-8 text-cyan-ion" />,
-      content:
-        '118 nguyên tố với chỉ số sức mạnh gắn liền tính chất hóa học thật. Mỗi nhóm nguyên tố mang vai trò chiến thuật riêng.',
-      tip: 'Kiềm IA đánh nổ mạnh • Halogen VIIA ăn mòn • Khí hiếm VIIIA tạo khiên trơ.'
-    },
-    {
-      title: '2. Xây Bộ Bài',
-      icon: <Layers className="w-8 h-8 text-copper" />,
-      content:
-        'Phối hợp Nguyên Tố, Phép Môi Trường và Bẫy Phản Công trong bộ bài để mở chuỗi combo tối đa.',
-      tip: 'Luôn mang theo thẻ môi trường (H₂O, O₂, Nhiệt độ) để kích hoạt phản ứng chủ lực.'
-    },
-    {
-      title: '3. Phản Ứng Thật',
-      icon: <Sword className="w-8 h-8 text-coral-reaction" />,
-      content:
-        'Kết hợp đúng chất tham gia và điều kiện trên sân (vd: 2Na + 2H₂O → 2NaOH + H₂↑) để gây sát thương đột biến.',
-      tip: 'Phản ứng sai bản chất sẽ không xảy ra — để ý dãy hoạt động kim loại!'
-    },
-    {
-      title: '4. Đấu Trường MOBA',
-      icon: <Clock className="w-8 h-8 text-lime-mineral" />,
-      content:
-        'Điều khiển tướng nguyên tố trên chiến trường thời gian thực 3v3 / 5v5, phá trụ và phối hợp chiêu thức tạo phản ứng diện rộng.',
-      tip: 'Tận dụng dòng sông H₂O và bụi cỏ để kích hoạt hiệu ứng địa hình bất ngờ.'
-    },
-    {
-      title: '5. Xưởng Sáng Tạo',
-      icon: <Palette className="w-8 h-8 text-cyan-ion" />,
-      content:
-        'Tự vẽ biểu tượng và thiết kế kỹ năng nguyên tố mới. Chỉ số được kiểm duyệt và cân bằng tự động trước khi vào trận.',
-      tip: 'Mô tả đúng tính chất hóa học sẽ mở khóa chỉ số mạnh và hiệu ứng chuẩn.'
+export const OnboardingModal: React.FC<OnboardingModalProps> = ({
+  isOpen,
+  onComplete,
+  onSkip,
+}) => {
+  const [stepIndex, setStepIndex] = useState<number>(0);
+
+  const dismiss = () => {
+    sound.playUiClick();
+    setStepIndex(0);
+    if (onSkip) {
+      onSkip();
+    } else {
+      onComplete();
     }
-  ];
+  };
 
   const handleNext = () => {
     sound.playUiClick();
-    if (currentStep < steps.length - 1) {
-      setCurrentStep(s => s + 1);
+    if (stepIndex < ONBOARDING_STEPS.length - 1) {
+      setStepIndex((s) => s + 1);
     } else {
-      onClose();
+      setStepIndex(0);
+      onComplete();
     }
   };
 
   const handlePrev = () => {
     sound.playUiClick();
-    if (currentStep > 0) {
-      setCurrentStep(s => s - 1);
+    if (stepIndex > 0) {
+      setStepIndex((s) => s - 1);
     }
   };
 
-  const active = steps[currentStep];
+  const active = ONBOARDING_STEPS[stepIndex] ?? ONBOARDING_STEPS[0];
+  const isLast = stepIndex === ONBOARDING_STEPS.length - 1;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-obsidian/85 backdrop-blur-md animate-fadeIn">
-      <div className="relative w-full max-w-xl bg-gradient-to-b from-navy to-obsidian border border-navy-light rounded-2xl p-6 shadow-2xl space-y-6">
-        {/* Close Button */}
-        <button
-          onClick={() => {
-            sound.playUiClick();
-            onClose();
-          }}
-          className="absolute top-4 right-4 p-1.5 rounded-lg bg-navy-light/60 hover:bg-navy-light text-ivory transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
+    <ModalPortal
+      isOpen={isOpen}
+      onClose={dismiss}
+      ariaLabel="Hướng dẫn tân thủ ELEMENTA"
+      maxWidthClass="max-w-xl"
+      zIndexClass="z-[70]"
+    >
+      <div className="p-6 sm:p-8 space-y-6">
+        {/* Header */}
+        <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-400/40 flex items-center justify-center shrink-0">
+              <Sparkles className="w-6 h-6 text-cyan-300" />
+            </div>
+            <div>
+              <span className="inline-block text-sm font-mono font-bold uppercase tracking-wider text-cyan-300">
+                Hướng Dẫn Tân Thủ • {active.badge}
+              </span>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-slate-100 mt-0.5">
+                Chào Mừng Đến ELEMENTA
+              </h2>
+            </div>
+          </div>
 
-        {/* Step Progress Dots */}
-        <div className="flex items-center justify-center gap-2">
-          {steps.map((_, idx) => (
+          <button
+            type="button"
+            onClick={dismiss}
+            aria-label="Đóng hướng dẫn"
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-700 bg-slate-800/80 text-slate-200 hover:bg-slate-700 hover:text-white transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Progress Indicator */}
+        <div className="flex items-center justify-center gap-2.5" aria-hidden="true">
+          {ONBOARDING_STEPS.map((_, idx) => (
             <div
               key={idx}
-              className={`h-1.5 rounded-full transition-all ${
-                idx === currentStep ? 'w-8 bg-cyan-ion' : 'w-2 bg-navy-light'
+              className={`h-2 rounded-full transition-all ${
+                idx === stepIndex
+                  ? 'w-10 bg-cyan-400'
+                  : idx < stepIndex
+                    ? 'w-5 bg-emerald-400'
+                    : 'w-3 bg-slate-700'
               }`}
             />
           ))}
         </div>
 
-        {/* Card Content */}
+        {/* Step Card Content */}
         <div className="text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-obsidian border border-navy-light flex items-center justify-center mx-auto shadow-lg shadow-cyan-ion/10">
+          <div className="w-16 h-16 rounded-2xl bg-slate-950 border border-slate-700 flex items-center justify-center mx-auto shadow-lg">
             {active.icon}
           </div>
 
-          <h3 className="font-serif text-xl font-bold text-ivory">
+          <h3 className="text-xl sm:text-2xl font-bold text-white">
             {active.title}
           </h3>
 
-          <p className="text-xs sm:text-sm text-ivory-muted leading-relaxed max-w-md mx-auto">
-            {active.content}
+          <p className="text-base text-slate-200 leading-relaxed max-w-lg mx-auto">
+            {active.description}
           </p>
 
-          <div className="p-3 rounded-xl bg-navy-light/40 border border-copper/30 text-xs text-copper text-left font-mono">
-            <strong>Mẹo chiến thuật: </strong>
+          <div className="p-4 rounded-xl bg-slate-950/90 border border-cyan-500/35 text-sm sm:text-base text-cyan-200 text-left leading-relaxed">
+            <strong className="text-amber-300">Mẹo nhanh: </strong>
             {active.tip}
           </div>
         </div>
 
-        {/* Navigation Buttons */}
-        <div className="flex items-center justify-between border-t border-navy-light/40 pt-4">
-          <button
-            disabled={currentStep === 0}
-            onClick={handlePrev}
-            className="flex items-center gap-1 px-4 py-2 rounded-xl bg-navy-light/60 hover:bg-navy-light text-ivory text-xs font-semibold disabled:opacity-30 disabled:pointer-events-none transition-all"
-          >
-            <ChevronLeft className="w-4 h-4" />
-            <span>Quay Lại</span>
-          </button>
+        {/* Footer Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-5">
+          <div className="flex items-center gap-2">
+            {stepIndex > 0 && (
+              <button
+                type="button"
+                onClick={handlePrev}
+                className="min-h-[44px] px-4 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-100 text-base font-semibold inline-flex items-center gap-1.5 transition"
+              >
+                <ChevronLeft className="w-5 h-5" />
+                <span>Quay Lại</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={dismiss}
+              className="min-h-[44px] px-4 rounded-xl border border-slate-700 bg-slate-800/60 hover:bg-slate-800 text-slate-300 hover:text-white text-base font-medium transition"
+            >
+              Bỏ qua
+            </button>
+          </div>
 
           <button
-            onClick={() => {
-              sound.playUiClick();
-              onClose();
-            }}
-            className="text-xs text-ivory-muted hover:text-ivory transition-colors"
-          >
-            Bỏ qua hướng dẫn
-          </button>
-
-          <button
+            type="button"
             onClick={handleNext}
-            className="flex items-center gap-1 px-5 py-2 rounded-xl bg-cyan-ion text-obsidian text-xs font-bold transition-all hover:scale-105"
+            className="min-h-[46px] px-6 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-110 text-slate-950 text-base font-extrabold inline-flex items-center gap-2 shadow-lg shadow-cyan-500/25 transition"
           >
-            <span>{currentStep === steps.length - 1 ? 'Bắt Đầu Ngay' : 'Tiếp Theo'}</span>
-            <ChevronRight className="w-4 h-4" />
+            {isLast ? (
+              <>
+                <CheckCircle2 className="w-5 h-5" />
+                <span>Bắt Đầu Ngay</span>
+              </>
+            ) : (
+              <>
+                <span>Tiếp Theo</span>
+                <ChevronRight className="w-5 h-5" />
+              </>
+            )}
           </button>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

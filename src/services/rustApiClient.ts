@@ -162,6 +162,8 @@ export interface PublicUser {
   win_streak: number;
   wins: number;
   losses: number;
+  tutorialCompleted?: boolean;
+  tutorialCompletedAt?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1375,7 +1377,46 @@ export class RustApiClient {
     return res;
   }
 
+  /**
+   * Persist `tutorialCompleted = true` to the server with light retry for flaky connections.
+   * Immediately updates cached user state so the onboarding modal cannot re-open.
+   */
+  public async completeTutorial(): Promise<MeResponse | null> {
+    if (this.cachedUser && this.cachedUser.tutorialCompleted !== true) {
+      this.setCachedUser({
+        ...this.cachedUser,
+        tutorialCompleted: true,
+        tutorialCompletedAt: new Date().toISOString(),
+      });
+    }
+    if (!this.token) return null;
+
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await this.requestJson<MeResponse>('/api/users/me/tutorial-complete', {
+          method: 'PATCH',
+        });
+        this.setCachedUser(res.user);
+        return res;
+      } catch (err) {
+        lastErr = err;
+        if (err instanceof RustApiError && (err.status === 401 || err.status === 403)) {
+          break;
+        }
+        if (attempt < 2) {
+          await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+        }
+      }
+    }
+    if (lastErr) {
+      console.warn('[ELEMENTA] Failed to sync tutorial completion to server:', lastErr);
+    }
+    return null;
+  }
+
   public logout(): void {
+    // Only remove JWT session & cached user — NEVER erase `elementa_tutorial_done_*` flags.
     this.setToken(null);
     this.setCachedUser(null);
   }

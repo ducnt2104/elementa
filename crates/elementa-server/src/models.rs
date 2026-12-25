@@ -249,6 +249,12 @@ pub struct UserRecord {
     pub win_streak: u32,
     pub wins: u32,
     pub losses: u32,
+    /// `None` on legacy DB documents created before this field -> auto-migrated to `true`.
+    /// `Some(false)` on brand-new user accounts -> triggers 3-step onboarding once.
+    #[serde(default, rename = "tutorialCompleted", alias = "tutorial_completed")]
+    pub tutorial_completed: Option<bool>,
+    #[serde(default, rename = "tutorialCompletedAt", alias = "tutorial_completed_at")]
+    pub tutorial_completed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -281,6 +287,8 @@ impl UserRecord {
             card_ids: starter_deck.card_ids,
             updated_at: now,
         }];
+
+        let is_privileged = role.is_admin() || role == UserRole::Moderator;
 
         Self {
             id: uuid::Uuid::new_v4().to_string(),
@@ -324,9 +332,49 @@ impl UserRecord {
             win_streak: 0,
             wins: 0,
             losses: 0,
+            tutorial_completed: Some(is_privileged),
+            tutorial_completed_at: if is_privileged { Some(now) } else { None },
             created_at: now,
             updated_at: now,
         }
+    }
+
+    /// Smart legacy migration check: existing accounts created before `tutorialCompleted` existed
+    /// (`None`), admin/privileged accounts, or accounts with prior play activity automatically count
+    /// as having completed onboarding so returning players are never nagged.
+    pub fn is_legacy_or_completed_tutorial(&self) -> bool {
+        match self.tutorial_completed {
+            Some(true) => true,
+            None => true,
+            Some(false) => {
+                self.role.is_admin()
+                    || self.role == UserRole::Moderator
+                    || self.wins > 0
+                    || self.losses > 0
+                    || self.xp > 0
+                    || self.rank_mmr != 1000
+                    || self.checkin_streak > 0
+                    || self.tower_best_floor > 0
+            }
+        }
+    }
+
+    /// Persist migrated `tutorialCompleted = true` for legacy/admin/active accounts.
+    /// Returns `true` if modified and caller should update storage.
+    pub fn migrate_tutorial_if_needed(&mut self) -> bool {
+        if self.tutorial_completed == Some(true) {
+            return false;
+        }
+        if self.is_legacy_or_completed_tutorial() {
+            let now = Utc::now();
+            self.tutorial_completed = Some(true);
+            if self.tutorial_completed_at.is_none() {
+                self.tutorial_completed_at = Some(now);
+            }
+            self.updated_at = now;
+            return true;
+        }
+        false
     }
 
     pub fn is_muted(&self) -> bool {
@@ -447,6 +495,8 @@ impl UserRecord {
             win_streak: self.win_streak,
             wins: self.wins,
             losses: self.losses,
+            tutorial_completed: self.is_legacy_or_completed_tutorial(),
+            tutorial_completed_at: self.tutorial_completed_at,
             created_at: self.created_at,
             updated_at: self.updated_at,
         }
@@ -503,6 +553,10 @@ pub struct PublicUser {
     pub win_streak: u32,
     pub wins: u32,
     pub losses: u32,
+    #[serde(rename = "tutorialCompleted", alias = "tutorial_completed")]
+    pub tutorial_completed: bool,
+    #[serde(rename = "tutorialCompletedAt", alias = "tutorial_completed_at")]
+    pub tutorial_completed_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

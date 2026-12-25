@@ -2440,3 +2440,150 @@ async fn test_snapshots_replays_matchmaking_broadcast_and_admin_live_ops() {
     let _ = ws.close(None).await;
     let _ = std::fs::remove_dir_all(dist);
 }
+
+#[tokio::test]
+async fn test_css_static_guard_and_one_time_tutorial_persistence() {
+    let (app, state, dist) = setup_test_app(
+        Some("admin@elementa.test"),
+        Some("AdminPass123!"),
+    )
+    .await;
+
+    // Seed a real CSS file inside dist/assets/
+    std::fs::write(
+        dist.join("assets").join("index-abc123.css"),
+        "body{background:#020617;color:#f1f5f9;}",
+    )
+    .expect("write css asset");
+
+    // 1. Existing CSS asset returns 200 OK with Content-Type: text/css + immutable + nosniff
+    let css_ok = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/index-abc123.css")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(css_ok.status(), StatusCode::OK);
+    let ct = css_ok
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(ct.contains("text/css"), "expected text/css, got {ct}");
+    assert_eq!(
+        css_ok
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "public, max-age=31536000, immutable"
+    );
+    assert_eq!(
+        css_ok
+            .headers()
+            .get(header::X_CONTENT_TYPE_OPTIONS)
+            .unwrap()
+            .to_str()
+            .unwrap(),
+        "nosniff"
+    );
+
+    // 2. Missing CSS asset under /assets/ MUST return 404 (never 200 text/html!)
+    let css_missing = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/old-deleted-hash.css")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(css_missing.status(), StatusCode::NOT_FOUND);
+
+    // 3. Nested missing CSS asset (/play/assets/missing.css) MUST return 404 (never 200 text/html!)
+    let css_nested_missing = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/play/assets/missing.css")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(css_nested_missing.status(), StatusCode::NOT_FOUND);
+
+    // 4. SPA routes (/play, /deck, /rewards, /codex, /admin) serve index.html with no-cache
+    for route in ["/play", "/deck", "/rewards", "/codex", "/admin"] {
+        let spa = app
+            .clone()
+            .oneshot(Request::builder().uri(route).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(spa.status(), StatusCode::OK, "SPA route {route} should return 200");
+        assert_eq!(
+            spa.headers()
+                .get(header::CACHE_CONTROL)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "no-cache"
+        );
+    }
+
+    // 5. Bootstrapped admin automatically has tutorialCompleted == true on first login
+    let (admin_st, admin_body) =
+        login_user(&app, "admin@elementa.test", "AdminPass123!").await;
+    assert_eq!(admin_st, StatusCode::OK);
+    assert_eq!(admin_body["user"]["tutorialCompleted"], true);
+
+    // 6. Brand-new registered player starts with tutorialCompleted == false
+    let (token, user_id) = register_user(&app, "rookie@elementa.test", "secret123", "Tân Thủ").await;
+    let (me_st_before, me_before) =
+        send_json(&app, Method::GET, "/api/v4/auth/me", Some(&token), None).await;
+    assert_eq!(me_st_before, StatusCode::OK);
+    assert_eq!(me_before["user"]["tutorialCompleted"], false);
+
+    // 7. PATCH /api/users/me/tutorial-complete marks completed permanently in DB
+    let (patch_st, patch_body) = send_json(
+        &app,
+        Method::PATCH,
+        "/api/users/me/tutorial-complete",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(patch_st, StatusCode::OK);
+    assert_eq!(patch_body["user"]["tutorialCompleted"], true);
+    assert!(patch_body["user"]["tutorialCompletedAt"].is_string());
+
+    // 8. Re-login & /me permanently keep tutorialCompleted == true
+    let (relogin_st, relogin_body) =
+        login_user(&app, "rookie@elementa.test", "secret123").await;
+    assert_eq!(relogin_st, StatusCode::OK);
+    assert_eq!(relogin_body["user"]["tutorialCompleted"], true);
+
+    // 9. Smart migration: simulate legacy user with tutorial_completed = None -> auto-migrates to true
+    let mut legacy_user = state
+        .store
+        .get_user_by_id(&user_id)
+        .await
+        .unwrap()
+        .unwrap();
+    legacy_user.tutorial_completed = None;
+    legacy_user.tutorial_completed_at = None;
+    state.store.update_user(&legacy_user).await.unwrap();
+
+    let (mig_st, mig_body) = login_user(&app, "rookie@elementa.test", "secret123").await;
+    assert_eq!(mig_st, StatusCode::OK);
+    assert_eq!(mig_body["user"]["tutorialCompleted"], true);
+
+    let _ = std::fs::remove_dir_all(dist);
+}

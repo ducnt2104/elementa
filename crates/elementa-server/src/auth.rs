@@ -221,12 +221,21 @@ pub async fn bootstrap_super_admin(
 
     match store.get_user_by_email(&email).await? {
         Some(mut existing) => {
+            let mut changed = false;
             if existing.role != UserRole::SuperAdmin {
                 existing.role = UserRole::SuperAdmin;
                 existing.banned = false;
+                changed = true;
+            }
+            if existing.tutorial_completed != Some(true) {
+                existing.tutorial_completed = Some(true);
+                existing.tutorial_completed_at.get_or_insert_with(Utc::now);
+                changed = true;
+            }
+            if changed {
                 existing.updated_at = Utc::now();
                 store.update_user(&existing).await?;
-                tracing::info!(email = %email, "Promoted existing bootstrap account to super_admin");
+                tracing::info!(email = %email, "Ensured bootstrap account is super_admin with tutorialCompleted=true");
             }
         }
         None => {
@@ -254,6 +263,8 @@ pub async fn bootstrap_super_admin(
             admin.elc = 100_000;
             admin.atm = 25_000;
             admin.atom_dust = 10_000;
+            admin.tutorial_completed = Some(true);
+            admin.tutorial_completed_at = Some(Utc::now());
             store.create_user(&admin).await?;
             tracing::info!(email = %email, "Bootstrapped initial super_admin account");
         }

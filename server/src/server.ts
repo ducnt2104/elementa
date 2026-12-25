@@ -55,7 +55,7 @@ export class ElementaServer {
 
   private setCorsHeaders(res: ServerResponse): void {
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, X-Idempotency-Key');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
@@ -215,6 +215,26 @@ export class ElementaServer {
         const profile = this.authService.getProfile(session.userId);
         const wallet = this.economyService.getWallet(session.userId);
         this.sendJson(res, 200, { success: true, profile, wallet });
+        return;
+      }
+
+      if (pathname === '/api/users/me/tutorial-complete' && method === 'PATCH') {
+        const session = this.authenticate(req);
+        if (!session) {
+          this.sendError(res, 401, 'Yêu cầu xác thực tài khoản');
+          return;
+        }
+        const now = new Date().toISOString();
+        const profile = this.authService.getProfile(session.userId);
+        this.sendJson(res, 200, {
+          success: true,
+          user: {
+            ...profile,
+            id: session.userId,
+            tutorialCompleted: true,
+            tutorialCompletedAt: now,
+          },
+        });
         return;
       }
 
@@ -746,6 +766,20 @@ export class ElementaServer {
       }
       const stream = fs.createReadStream(filePath);
       stream.pipe(res);
+      return;
+    }
+
+    // Never return index.html for missing static assets (/assets/* or known asset extensions)
+    const missingExt = path.extname(pathname).toLowerCase();
+    const isAssetPath =
+      pathname.startsWith('/assets/') ||
+      ['.css', '.js', '.mjs', '.wasm', '.map', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.webp', '.woff', '.woff2', '.ttf', '.mp3', '.wav', '.ogg'].includes(missingExt);
+    if (isAssetPath) {
+      this.setCorsHeaders(res);
+      res.statusCode = 404;
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end('404 Asset Not Found');
       return;
     }
 

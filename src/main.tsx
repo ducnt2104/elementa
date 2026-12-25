@@ -7,13 +7,17 @@ import './index.css';
 // Apply persisted UI theme variables before first render to prevent theme flash
 restorePersistedTheme();
 
-// PWA Service Worker Registration with Base URL Compatibility
+// PWA Service Worker Registration (root-anchored so sub-routes never break asset paths)
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    const swPath = `${import.meta.env.BASE_URL || './'}sw.js`.replace(/\/\//g, '/');
-    navigator.serviceWorker.register(swPath).catch((err) => {
-      console.log('Service Worker registration failed:', err);
-    });
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/' })
+      .then((registration) => {
+        void registration.update();
+      })
+      .catch((err) => {
+        console.warn('Service Worker registration failed:', err);
+      });
   });
 }
 

@@ -723,7 +723,7 @@ function ensureThemeRuntimeStyles(): void {
       transition: background-color 280ms ease;
     }
   `;
-  document.head.appendChild(style);
+  (document.head || document.documentElement)?.appendChild(style);
 }
 
 function writeCssVariables(theme: ThemeDefinition, isPreview: boolean): void {

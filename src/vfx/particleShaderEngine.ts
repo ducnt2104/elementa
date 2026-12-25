@@ -81,7 +81,7 @@ function ensureCameraFxStyles(): void {
       transition: filter 120ms ease-out;
     }
   `;
-  document.head.appendChild(style);
+  (document.head || document.documentElement)?.appendChild(style);
 }
 
 function hexToRgb01(hex: string): [number, number, number] {

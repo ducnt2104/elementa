@@ -5,6 +5,7 @@ import { PlayerProfile } from '../domain/types';
 import { sound } from '../audio/soundEngine';
 import { DeckManagementService } from '../domain/deckManagement';
 import { RankedSystem } from '../domain/rankedSystem';
+import { ModalPortal } from './ui/ModalPortal';
 import {
   Settings,
   Volume2,
@@ -114,28 +115,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-obsidian/85 backdrop-blur-md animate-fadeIn">
-      <div className="relative w-full max-w-lg bg-gradient-to-b from-navy to-obsidian border border-navy-light rounded-2xl p-6 shadow-2xl space-y-5">
+    <ModalPortal
+      isOpen={true}
+      onClose={onClose}
+      ariaLabel="Cài đặt hệ thống"
+      maxWidthClass="max-w-lg"
+    >
+      <div className="relative w-full p-6 space-y-5 text-slate-100">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-navy-light/40 pb-3">
-          <div className="flex items-center gap-2">
-            <Settings className="w-5 h-5 text-cyan-ion" />
-            <h3 className="font-serif text-lg font-bold text-ivory">Cài Đặt Hệ Thống</h3>
+        <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+          <div className="flex items-center gap-2.5">
+            <Settings className="w-6 h-6 text-cyan-300" />
+            <h3 className="text-xl font-extrabold text-white">Cài Đặt Hệ Thống</h3>
           </div>
           <button
+            type="button"
             onClick={() => {
               sound.playUiClick();
               onClose();
             }}
-            className="p-1 rounded-lg bg-navy-light/60 hover:bg-navy-light text-ivory transition-colors"
+            aria-label="Đóng cài đặt"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 transition"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         {statusMsg && (
-          <div className="p-3 rounded-xl bg-cyan-ion/15 border border-cyan-ion/40 text-cyan-ion text-xs font-mono flex items-center gap-2 animate-fadeIn">
-            <CheckCircle2 className="w-4 h-4" />
+          <div className="p-3.5 rounded-xl bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 text-sm font-semibold flex items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 shrink-0" />
             <span>{statusMsg}</span>
           </div>
         )}
@@ -291,14 +299,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={handleResetData}
-            className="w-full py-2 rounded-xl bg-coral-reaction/10 hover:bg-coral-reaction/20 text-coral-reaction border border-coral-reaction/30 text-xs font-bold flex items-center justify-center gap-1.5 transition-all"
+            className="w-full min-h-[44px] py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/40 text-sm font-bold flex items-center justify-center gap-2 transition"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 className="w-4 h-4" />
             <span>Khôi Phục Cài Đặt Gốc (Xóa Tiến Trình)</span>
           </button>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 };

@@ -5,23 +5,18 @@
 import React, { useEffect, useState } from 'react';
 import {
   Atom,
-  BookOpen,
   ChevronRight,
   FileText,
-  Gamepad2,
-  Headphones,
   HelpCircle,
   Info,
   Mail,
   MapPin,
   Phone,
   ShieldCheck,
-  Sliders,
-  Sparkles,
-  Wrench,
   X,
 } from 'lucide-react';
 import { sound } from '../audio/soundEngine';
+import { ModalPortal } from './ui/ModalPortal';
 
 export type FooterInfoModalId = 'about' | 'guide' | 'terms' | 'privacy';
 
@@ -228,19 +223,6 @@ export const Footer: React.FC<FooterProps> = ({
   onNavigateCodex,
 }) => {
   const [activeModal, setActiveModal] = useState<FooterInfoModalId | null>(null);
-  const [utilityOpen, setUtilityOpen] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!activeModal && !utilityOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (activeModal) setActiveModal(null);
-        else if (utilityOpen) setUtilityOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeModal, utilityOpen]);
 
   if (hidden) return null;
 
@@ -248,7 +230,6 @@ export const Footer: React.FC<FooterProps> = ({
 
   const openModal = (id: FooterInfoModalId) => {
     sound.playUiClick();
-    setUtilityOpen(false);
     setActiveModal(id);
   };
 
@@ -355,11 +336,11 @@ export const Footer: React.FC<FooterProps> = ({
           </div>
 
           {/* Horizontal Divider + Copyright */}
-          <div className="mt-8 pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+          <div className="mt-8 pt-6 border-t border-slate-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-slate-300">
             <p className="text-center sm:text-left">
               © 2026 ELEMENTA — Phát triển bởi Đội ngũ DNT. Bảo lưu mọi quyền.
             </p>
-            <div className="flex items-center gap-3 text-[11px] font-mono text-slate-500">
+            <div className="flex items-center gap-3 text-sm font-mono text-slate-400">
               <span>118 Nguyên Tố IUPAC</span>
               <span aria-hidden="true">•</span>
               <span>TCG &amp; MOBA 2D/3D</span>
@@ -369,242 +350,37 @@ export const Footer: React.FC<FooterProps> = ({
       </footer>
 
       {/* =====================================================================
-          FLOATING RIGHT-EDGE `TIỆN ÍCH` TAB
+          4 LEGAL & INFO MODALS (Portal + High Contrast)
           ===================================================================== */}
-      <button
-        type="button"
-        onClick={() => {
-          sound.playUiClick();
-          setUtilityOpen((v) => !v);
-        }}
-        aria-label="Mở bảng Tiện ích nhanh"
-        aria-expanded={utilityOpen}
-        className="fixed right-0 top-1/2 -translate-y-1/2 z-40 flex flex-col items-center justify-center gap-1.5 px-2 py-3.5 rounded-l-2xl border border-r-0 border-cyan-400/40 bg-[#0E1626]/95 hover:bg-[#142238] text-cyan-200 hover:text-white shadow-[0_8px_30px_rgba(0,0,0,0.55)] backdrop-blur-md transition-colors min-h-[44px]"
+      <ModalPortal
+        isOpen={Boolean(currentDoc)}
+        onClose={() => setActiveModal(null)}
+        ariaLabel={currentDoc?.title || 'Thông tin ELEMENTA'}
+        maxWidthClass="max-w-2xl"
       >
-        <Wrench className="w-4 h-4 text-cyan-400 shrink-0" />
-        <span
-          className="text-[11px] font-extrabold tracking-wide"
-          style={{ writingMode: 'vertical-rl', textOrientation: 'mixed' }}
-        >
-          Tiện ích
-        </span>
-      </button>
-
-      {/* =====================================================================
-          SLIDE-OVER UTILITY DRAWER
-          ===================================================================== */}
-      {utilityOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-slate-950/65 backdrop-blur-xs animate-fadeIn"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Bảng Tiện ích ELEMENTA"
-          onClick={() => setUtilityOpen(false)}
-        >
-          <aside
-            className="relative w-full max-w-sm h-full bg-[#0B0F19] border-l border-slate-800 shadow-2xl flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800/90 bg-[#0E1525]">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-cyan-500/15 border border-cyan-400/35 flex items-center justify-center text-cyan-300">
-                  <Sparkles className="w-4.5 h-4.5" />
-                </div>
-                <div>
-                  <h2 className="text-sm font-extrabold text-white">Tiện ích nhanh</h2>
-                  <p className="text-[11px] text-slate-400">Công cụ hỗ trợ đấu trường ELEMENTA</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setUtilityOpen(false)}
-                aria-label="Đóng bảng tiện ích"
-                className="w-10 h-10 rounded-xl border border-slate-800 bg-slate-900/80 text-slate-400 hover:text-white hover:border-slate-700 flex items-center justify-center transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playUiClick();
-                  setUtilityOpen(false);
-                  onOpenRookieGuide();
-                }}
-                className="w-full min-h-[56px] p-3.5 rounded-2xl border border-slate-800 bg-slate-900/70 hover:bg-slate-900 hover:border-cyan-400/45 flex items-center gap-3.5 text-left transition"
-              >
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
-                  <BookOpen className="w-5 h-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-white">Cẩm nang tân thủ</div>
-                  <div className="text-xs text-slate-400">Học viện thực hành &amp; luật phản ứng</div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playUiClick();
-                  setUtilityOpen(false);
-                  onOpenAudioVfx();
-                }}
-                className="w-full min-h-[56px] p-3.5 rounded-2xl border border-slate-800 bg-slate-900/70 hover:bg-slate-900 hover:border-fuchsia-400/45 flex items-center gap-3.5 text-left transition"
-              >
-                <div className="w-10 h-10 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/30 flex items-center justify-center text-fuchsia-300 shrink-0">
-                  <Sliders className="w-5 h-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-white">Bộ chỉnh Âm thanh &amp; Đồ họa</div>
-                  <div className="text-xs text-slate-400">Nhạc nền thích ứng, SFX &amp; chất lượng 3D</div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  sound.playUiClick();
-                  setUtilityOpen(false);
-                  onOpenControlsEditor();
-                }}
-                className="w-full min-h-[56px] p-3.5 rounded-2xl border border-slate-800 bg-slate-900/70 hover:bg-slate-900 hover:border-amber-400/45 flex items-center gap-3.5 text-left transition"
-              >
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300 shrink-0">
-                  <Gamepad2 className="w-5 h-5" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-bold text-white">Tùy chỉnh phím / Mobile HUD</div>
-                  <div className="text-xs text-slate-400">Gán phím tắt &amp; kéo thả nút di động</div>
-                </div>
-                <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-              </button>
-
-              {onNavigateCodex && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.playUiClick();
-                    setUtilityOpen(false);
-                    onNavigateCodex();
-                  }}
-                  className="w-full min-h-[56px] p-3.5 rounded-2xl border border-slate-800 bg-slate-900/70 hover:bg-slate-900 hover:border-cyan-400/45 flex items-center gap-3.5 text-left transition"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-300 shrink-0">
-                    <Atom className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-bold text-white">Bảng Tuần Hoàn 118 Nguyên Tố</div>
-                    <div className="text-xs text-slate-400">Tra cứu mô hình 3D &amp; mốc sưu tập</div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
-                </button>
-              )}
-
-              <div className="pt-2 border-t border-slate-800/80">
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.playUiClick();
-                    if (onOpenSupportContact) {
-                      setUtilityOpen(false);
-                      onOpenSupportContact();
-                    } else {
-                      openModal('about');
-                    }
-                  }}
-                  className="w-full min-h-[56px] p-3.5 rounded-2xl border border-cyan-500/30 bg-cyan-950/25 hover:bg-cyan-950/45 flex items-center gap-3.5 text-left transition"
-                >
-                  <div className="w-10 h-10 rounded-xl bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center text-cyan-300 shrink-0">
-                    <Headphones className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-bold text-cyan-200">Hỗ trợ &amp; Liên hệ DNT</div>
-                    <div className="text-xs text-slate-400">Hotline 0332484932 • Đồng Nai</div>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-cyan-400 shrink-0" />
-                </button>
-              </div>
-
-              {/* Direct DNT contact card inside drawer */}
-              <div className="rounded-2xl border border-slate-800 bg-[#080C15] p-4 space-y-2 text-xs">
-                <div className="font-bold text-slate-200">Kênh liên hệ trực tiếp Đội ngũ DNT</div>
-                <div className="text-slate-400 flex items-start gap-2">
-                  <MapPin className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
-                  <span>Xã Nam Cát Tiên, Thành phố Đồng Nai</span>
-                </div>
-                <div className="text-slate-400 flex items-center gap-2">
-                  <Mail className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <a href="mailto:dongnaitechnology.vn@gmail.com" className="hover:text-cyan-300 break-all">
-                    dongnaitechnology.vn@gmail.com
-                  </a>
-                </div>
-                <div className="text-slate-400 flex items-center gap-2 font-mono">
-                  <Phone className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                  <a href="tel:0332484932" className="hover:text-cyan-300">
-                    0332484932
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            <div className="px-4 py-3 border-t border-slate-800/90 bg-[#080C15] flex items-center justify-between text-[11px] text-slate-500">
-              <span>Đội ngũ DNT</span>
-              <div className="flex items-center gap-3">
-                <button type="button" onClick={() => openModal('terms')} className="hover:text-cyan-300">
-                  Điều khoản
-                </button>
-                <button type="button" onClick={() => openModal('privacy')} className="hover:text-cyan-300">
-                  Bảo mật
-                </button>
-              </div>
-            </div>
-          </aside>
-        </div>
-      )}
-
-      {/* =====================================================================
-          4 LEGAL & INFO MODALS
-          ===================================================================== */}
-      {currentDoc && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-slate-950/85 backdrop-blur-sm overflow-y-auto animate-fadeIn"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="footer-doc-modal-title"
-          onClick={() => setActiveModal(null)}
-        >
-          <div
-            className="relative w-full max-w-2xl rounded-2xl border border-slate-700/80 bg-[#0D1322] text-ivory shadow-[0_24px_80px_rgba(0,0,0,0.75)] overflow-hidden my-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
+        {currentDoc && (
+          <div>
             <div className="h-1 w-full bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-500" />
 
             {/* Modal Header */}
-            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-800 bg-[#10182A]">
-              <div className="space-y-1 min-w-0">
+            <div className="flex items-start justify-between gap-3 px-6 py-5 border-b border-slate-800 bg-slate-900">
+              <div className="space-y-1.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-400/35">
-                    {currentDoc.id === 'about' && <Info className="w-3 h-3" />}
-                    {currentDoc.id === 'guide' && <HelpCircle className="w-3 h-3" />}
-                    {currentDoc.id === 'terms' && <FileText className="w-3 h-3" />}
-                    {currentDoc.id === 'privacy' && <ShieldCheck className="w-3 h-3" />}
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-mono font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-400/35">
+                    {currentDoc.id === 'about' && <Info className="w-4 h-4" />}
+                    {currentDoc.id === 'guide' && <HelpCircle className="w-4 h-4" />}
+                    {currentDoc.id === 'terms' && <FileText className="w-4 h-4" />}
+                    {currentDoc.id === 'privacy' && <ShieldCheck className="w-4 h-4" />}
                     {currentDoc.badge}
                   </span>
-                  <span className="text-[11px] font-mono text-slate-400">
+                  <span className="text-sm font-mono text-slate-400">
                     {currentDoc.updatedAt}
                   </span>
                 </div>
-                <h2
-                  id="footer-doc-modal-title"
-                  className="text-lg sm:text-xl font-extrabold text-white"
-                >
+                <h2 className="text-xl sm:text-2xl font-extrabold text-white">
                   {currentDoc.title}
                 </h2>
-                <p className="text-xs text-slate-400 leading-relaxed">
+                <p className="text-sm text-slate-300 leading-relaxed">
                   {currentDoc.subtitle}
                 </p>
               </div>
@@ -615,14 +391,14 @@ export const Footer: React.FC<FooterProps> = ({
                   setActiveModal(null);
                 }}
                 aria-label="Đóng hộp thoại"
-                className="w-10 h-10 shrink-0 rounded-xl border border-slate-700/80 bg-slate-900/70 text-slate-400 hover:text-white hover:border-cyan-400/50 flex items-center justify-center transition"
+                className="min-w-[44px] min-h-[44px] shrink-0 rounded-xl border border-slate-700 bg-slate-800 text-slate-200 hover:text-white hover:border-cyan-400/50 flex items-center justify-center transition"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Modal Switcher Tabs */}
-            <div className="flex items-center gap-1.5 px-5 py-2.5 border-b border-slate-800/80 bg-[#0A0F1C] overflow-x-auto scrollbar-none">
+            <div className="flex items-center gap-2 px-6 py-3 border-b border-slate-800 bg-slate-950/60 overflow-x-auto scrollbar-none">
               {(
                 [
                   { id: 'about', label: 'Giới thiệu' },
@@ -638,10 +414,10 @@ export const Footer: React.FC<FooterProps> = ({
                     sound.playUiClick();
                     setActiveModal(tab.id);
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition ${
+                  className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition ${
                     activeModal === tab.id
-                      ? 'bg-cyan-500 text-slate-950'
-                      : 'text-slate-400 hover:text-white hover:bg-slate-800/70'
+                      ? 'bg-cyan-400 text-slate-950'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
                   }`}
                 >
                   {tab.label}
@@ -650,25 +426,25 @@ export const Footer: React.FC<FooterProps> = ({
             </div>
 
             {/* Modal Content */}
-            <div className="p-5 sm:p-6 max-h-[65vh] overflow-y-auto space-y-5 text-sm leading-relaxed">
+            <div className="p-6 max-h-[60vh] overflow-y-auto space-y-5 text-base leading-relaxed">
               {currentDoc.sections.map((section, idx) => (
                 <section key={idx} className="space-y-2">
-                  <h3 className="text-sm sm:text-base font-extrabold text-cyan-200">
+                  <h3 className="text-lg font-extrabold text-cyan-200">
                     {section.heading}
                   </h3>
                   {section.body.map((p, pIdx) => (
-                    <p key={pIdx} className="text-slate-300 text-xs sm:text-sm leading-relaxed">
+                    <p key={pIdx} className="text-slate-200 text-base leading-relaxed">
                       {p}
                     </p>
                   ))}
                   {section.bullets && (
-                    <ul className="space-y-1.5 pl-1 pt-1">
+                    <ul className="space-y-2 pl-1 pt-1">
                       {section.bullets.map((b, bIdx) => (
                         <li
                           key={bIdx}
-                          className="flex items-start gap-2 text-xs sm:text-sm text-slate-300"
+                          className="flex items-start gap-2.5 text-base text-slate-200"
                         >
-                          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shrink-0 mt-2" />
+                          <span className="w-2 h-2 rounded-full bg-cyan-400 shrink-0 mt-2.5" />
                           <span>{b}</span>
                         </li>
                       ))}
@@ -679,9 +455,9 @@ export const Footer: React.FC<FooterProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-slate-800 bg-[#0A0F1C]">
-              <span className="text-xs text-slate-400">
-                © 2026 ELEMENTA — Đội ngũ DNT • Hotline: <strong className="font-mono text-slate-200">0332484932</strong>
+            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-slate-800 bg-slate-950/60">
+              <span className="text-sm text-slate-300">
+                © 2026 ELEMENTA — Đội ngũ DNT • Hotline: <strong className="font-mono text-white">0332484932</strong>
               </span>
               <button
                 type="button"
@@ -689,14 +465,14 @@ export const Footer: React.FC<FooterProps> = ({
                   sound.playUiClick();
                   setActiveModal(null);
                 }}
-                className="px-4 py-2 min-h-[40px] rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-extrabold transition"
+                className="px-5 py-2.5 min-h-[44px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-base font-extrabold transition"
               >
                 Đã hiểu
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalPortal>
     </>
   );
 };
