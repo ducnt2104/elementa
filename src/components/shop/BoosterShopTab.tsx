@@ -17,6 +17,11 @@ import { CardCraftingModal } from './CardCraftingModal';
 import { PackDetailModal } from './PackDetailModal';
 import { DailyMarketplaceSection } from './DailyMarketplaceSection';
 import {
+  ATM_CRAFTING_COSTS,
+  ATM_RECYCLE_YIELDS,
+  UNIFIED_ECONOMY_PRICES,
+} from '../../domain/currencySystem';
+import {
   Sparkles,
   ShoppingBag,
   Coins,
@@ -760,22 +765,14 @@ export const ALL_SPECIALIZED_PACKS: BoosterSubPackDef[] = [
   ...ARCHETYPE_BOOSTER_PACKS
 ];
 
-// Duplicate Shard Compensation Table
+// Duplicate ATM Compensation Table (1 ATM ≈ 10 ELC)
 export const SHARDS_PER_DUPLICATE_RARITY: Record<CardRarity, number> = {
-  COMMON: 15,
-  RARE: 40,
-  SUPER_RARE: 100,
-  ULTRA_RARE: 250,
-  SECRET_RARE: 600
+  ...ATM_RECYCLE_YIELDS
 };
 
-// Crafting Cost per Rarity (Standard 4:1 Disenchant/Craft Ratio)
+// Crafting Cost per Rarity in ATM (Standard 4:1 Craft-to-Recycle Ratio)
 export const CRAFTING_COST_PER_RARITY: Record<CardRarity, number> = {
-  COMMON: 60,
-  RARE: 160,
-  SUPER_RARE: 400,
-  ULTRA_RARE: 1000,
-  SECRET_RARE: 2400
+  ...ATM_CRAFTING_COSTS
 };
 
 export function calculateCraftingRefundRatio(rarity: CardRarity): number {
@@ -882,16 +879,20 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
     return rollBoosterPack(subPack, PLAYABLE_CARDS);
   };
 
-  // Buy and Open
+  // Buy and Open (Unified ELC Pack Pricing: 150 ELC / 1x, 1.350 ELC / 10x)
   const handleExecutePull = (subPack: BoosterSubPackDef, count: 1 | 10, isFreeStarter: boolean = false) => {
+    const unitElc = UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_1X_ELC;
+    const tenPackElc = UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_10X_ELC;
     let cost = 0;
     if (isFreeStarter) {
       cost = 0;
     } else {
-      cost = count === 1 ? subPack.priceTokens : subPack.priceTokens * 9; // 10% discount on 10x!
+      cost = count === 1 ? unitElc : tenPackElc;
       if (profile.knowledgeTokens < cost) {
         sound.playErrorFizzle();
-        setErrorMessage(`Không đủ Knowledge Tokens! Cần ${cost} Tokens (Bạn đang có: ${profile.knowledgeTokens}).`);
+        setErrorMessage(
+          `Không đủ ELC! Cần ${cost.toLocaleString('vi-VN')} ELC (Bạn đang có: ${profile.knowledgeTokens.toLocaleString('vi-VN')} ELC).`,
+        );
         setTimeout(() => setErrorMessage(null), 3500);
         return;
       }
@@ -920,7 +921,7 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
     allRolled.forEach((card, idx) => {
       const existing = currentCollection[card.id] || 0;
       if (existing >= 3) {
-        shardsGained += SHARDS_PER_DUPLICATE_RARITY[card.rarity] || 20;
+        shardsGained += SHARDS_PER_DUPLICATE_RARITY[card.rarity] || 4;
         dupIndices.push(idx);
       } else {
         currentCollection[card.id] = existing + 1;
@@ -1031,17 +1032,27 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
           </div>
         </div>
 
-        {/* Currency Display & Crafting Sink */}
+        {/* Unified ELC / ATM Currency Display & Crafting Sink */}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/60 border border-amber-500/40 text-xs font-mono">
+          <div
+            title="ELC (Elementa Coin) — Tiền phổ thông dùng mua Gói Bài, Thẻ Lẻ & Mở Tướng"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/60 border border-amber-500/45 text-xs font-mono"
+          >
             <Coins className="w-4 h-4 text-amber-400" />
-            <span className="text-slate-400">Tokens:</span>
-            <strong className="text-amber-300 text-sm">{profile.knowledgeTokens.toLocaleString()}</strong>
+            <strong className="text-amber-300 text-sm tabular-nums">
+              {profile.knowledgeTokens.toLocaleString('vi-VN')}
+            </strong>
+            <span className="text-amber-200 font-bold">ELC</span>
           </div>
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/60 border border-cyan-500/40 text-xs font-mono">
-            <Sparkles className="w-4 h-4 text-cyan-ion" />
-            <span className="text-slate-400">Shards:</span>
-            <strong className="text-cyan-ion text-sm">{(profile.elementalShards || 0).toLocaleString()}</strong>
+          <div
+            title="ATM (Atomium) — Tinh thể cao cấp (1 ATM ≈ 10 ELC) dùng Chế Tạo Thẻ & Ngoại Trang"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/60 border border-cyan-500/45 text-xs font-mono"
+          >
+            <Atom className="w-4 h-4 text-cyan-300" />
+            <strong className="text-cyan-300 text-sm tabular-nums">
+              {(profile.elementalShards || 0).toLocaleString('vi-VN')}
+            </strong>
+            <span className="text-cyan-200 font-bold">ATM</span>
           </div>
 
           <button
@@ -1049,11 +1060,11 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
               sound.playUiClick();
               setShowCraftingModal(true);
             }}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600/30 to-teal-700/30 hover:from-cyan-600/50 hover:to-teal-700/50 text-cyan-300 border border-cyan-500/50 text-xs font-bold font-mono transition-all hover:scale-105 active:scale-95 shadow-md shadow-cyan-500/20"
-            title="Mở Xưởng Chế Tạo Thẻ Bằng Elemental Shards"
+            className="min-h-[40px] flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-cyan-600/30 to-teal-700/30 hover:from-cyan-600/50 hover:to-teal-700/50 text-cyan-200 border border-cyan-500/50 text-xs font-bold font-mono transition-all hover:scale-105 active:scale-95 shadow-md shadow-cyan-500/20"
+            title="Mở Xưởng Chế Tạo Thẻ bằng ATM (1 ATM ≈ 10 ELC)"
           >
-            <Hammer className="w-4 h-4 text-cyan-400" />
-            <span>Xưởng Chế Tạo Thẻ</span>
+            <Hammer className="w-4 h-4 text-cyan-300" />
+            <span>Xưởng Chế Tạo (ATM)</span>
           </button>
         </div>
       </div>
@@ -1078,7 +1089,7 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
                   ★ ĐẶC QUYỀN TÂN THỦ
                 </span>
                 <span className="text-xs font-mono font-black text-obsidian uppercase bg-yellow-300/90 px-2 py-0.5 rounded border border-yellow-600">
-                  TIẾT KIỆM 900 TOKENS (MIỄN PHÍ 100%)
+                  TIẾT KIỆM {UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_10X_ELC.toLocaleString('vi-VN')} ELC (MIỄN PHÍ 100%)
                 </span>
               </div>
               <h2 className="font-serif font-black text-xl text-obsidian mt-0.5 drop-shadow-sm">
@@ -1257,7 +1268,7 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
                     {pack.badge}
                   </span>
                   <span className="px-2 py-0.5 rounded bg-white/20 text-white font-mono text-[10px] font-bold backdrop-blur-sm">
-                    100 Tokens / Gói
+                    {UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_1X_ELC} ELC / Gói
                   </span>
                 </div>
                 <h3 className="font-serif font-black text-lg text-white mt-2 leading-tight drop-shadow">
@@ -1327,19 +1338,19 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       onClick={() => handleExecutePull(pack, 1, false)}
-                      className="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-mono text-xs font-semibold transition-all border border-slate-700 hover:border-cyan-ion/60 flex items-center justify-center gap-1.5"
+                      className="min-h-[42px] py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-mono text-xs font-semibold transition-all border border-slate-700 hover:border-amber-400/60 flex items-center justify-center gap-1.5"
                     >
                       <Coins className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Mở 1 Gói (100)</span>
+                      <span>1 Gói ({UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_1X_ELC} ELC)</span>
                     </button>
 
                     <button
                       onClick={() => handleExecutePull(pack, 10, false)}
-                      className="py-2 px-3 rounded-xl bg-gradient-to-r from-fuchsia-700 to-purple-800 hover:from-fuchsia-600 hover:to-purple-700 text-white font-mono text-xs font-bold transition-all shadow-md hover:shadow-fuchsia-500/20 flex items-center justify-center gap-1.5 border border-fuchsia-500/50"
-                      title="Mở 10 gói tiết kiệm 10% (Chỉ 900 Tokens)"
+                      className="min-h-[42px] py-2 px-3 rounded-xl bg-gradient-to-r from-fuchsia-700 to-purple-800 hover:from-fuchsia-600 hover:to-purple-700 text-white font-mono text-xs font-bold transition-all shadow-md hover:shadow-fuchsia-500/20 flex items-center justify-center gap-1.5 border border-fuchsia-500/50"
+                      title={`Mở 10 gói tiết kiệm 10% (Chỉ ${UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_10X_ELC.toLocaleString('vi-VN')} ELC)`}
                     >
                       <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                      <span>Mở 10 Gói (900)</span>
+                      <span>10 Gói ({UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_10X_ELC.toLocaleString('vi-VN')} ELC)</span>
                     </button>
                   </div>
                 </div>
@@ -1400,17 +1411,17 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
               </div>
             </div>
 
-            {/* Duplicate Shards Compensation Banner */}
+            {/* Duplicate ATM Compensation Banner */}
             {duplicateSummary.totalShardsGained > 0 && (
               <div className="p-3 rounded-xl bg-cyan-950/70 border border-cyan-500/40 flex items-center justify-between text-xs font-mono text-cyan-300">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-cyan-ion" />
+                  <Atom className="w-4 h-4 text-cyan-300" />
                   <span>
                     Quy đổi {duplicateSummary.duplicateIndices.length} lá bài trùng lặp (đã sở hữu &ge; 3 bản sao):
                   </span>
                 </div>
-                <strong className="text-sm font-bold text-cyan-ion">
-                  +{duplicateSummary.totalShardsGained} Elemental Shards
+                <strong className="text-sm font-bold text-cyan-200">
+                  +{duplicateSummary.totalShardsGained.toLocaleString('vi-VN')} ATM
                 </strong>
               </div>
             )}
@@ -1434,8 +1445,8 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
                           size="sm"
                         />
                         {isDuplicate && (
-                          <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400 text-cyan-300 text-[8px] font-mono font-bold">
-                            +{SHARDS_PER_DUPLICATE_RARITY[card.rarity] || 20} Shards
+                          <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400 text-cyan-200 text-[10px] font-mono font-bold">
+                            +{SHARDS_PER_DUPLICATE_RARITY[card.rarity] || 4} ATM
                           </div>
                         )}
                       </div>
@@ -1468,7 +1479,11 @@ export const BoosterShopTab: React.FC<BoosterShopTabProps> = ({
                   onClick={() => handleExecutePull(openingSubPack, pullCount, false)}
                   className="px-4 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-700 hover:from-fuchsia-500 hover:to-purple-600 text-white font-mono text-xs font-bold transition-all shadow"
                 >
-                  Mở Tiếp ({pullCount === 1 ? '100 Tokens' : '900 Tokens'})
+                  Mở Tiếp (
+                  {pullCount === 1
+                    ? `${UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_1X_ELC} ELC`
+                    : `${UNIFIED_ECONOMY_PRICES.BOOSTER_PACK_10X_ELC.toLocaleString('vi-VN')} ELC`}
+                  )
                 </button>
                 <button
                   onClick={handleCloseOpening}

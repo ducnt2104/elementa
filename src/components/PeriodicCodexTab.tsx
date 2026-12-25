@@ -309,16 +309,16 @@ interface ElementGroupMilestoneDef {
 }
 
 const ELEMENT_GROUP_MILESTONES: ElementGroupMilestoneDef[] = [
-  { category: 'ALKALI_METAL', label: 'Kim Loại Kiềm (IA)', requiredCount: 3, rewardElc: 300, rewardAtm: 80, rewardPack: 'Gói Kim Loại Kiềm', accentClass: 'border-coral-reaction/50 text-coral-reaction' },
-  { category: 'ALKALINE_EARTH', label: 'Kim Loại Kiềm Thổ (IIA)', requiredCount: 3, rewardElc: 300, rewardAtm: 80, rewardPack: 'Gói Kiềm Thổ', accentClass: 'border-copper/50 text-copper' },
-  { category: 'NONMETAL', label: 'Phi Kim Cơ Bản', requiredCount: 4, rewardElc: 350, rewardAtm: 90, rewardPack: 'Gói Phi Kim', accentClass: 'border-yellow-400/50 text-yellow-300' },
-  { category: 'HALOGEN', label: 'Nhóm Halogen (VIIA)', requiredCount: 2, rewardElc: 350, rewardAtm: 100, rewardPack: 'Gói Halogen', accentClass: 'border-purple-400/50 text-purple-300' },
-  { category: 'NOBLE_GAS', label: 'Khí Hiếm (VIIIA)', requiredCount: 2, rewardElc: 400, rewardAtm: 110, rewardPack: 'Gói Khiên Khí Hiếm', accentClass: 'border-teal-400/50 text-teal-300' },
-  { category: 'TRANSITION_METAL', label: 'Kim Loại Chuyển Tiếp', requiredCount: 5, rewardElc: 500, rewardAtm: 150, rewardPack: 'Gói Chuyển Tiếp', accentClass: 'border-cyan-ion/50 text-cyan-300' },
-  { category: 'POST_TRANSITION', label: 'Kim Loại Sau Chuyển Tiếp', requiredCount: 2, rewardElc: 320, rewardAtm: 90, rewardPack: 'Gói Hợp Kim', accentClass: 'border-blue-400/50 text-blue-300' },
-  { category: 'METALLOID', label: 'Bán Kim (Á Kim)', requiredCount: 2, rewardElc: 320, rewardAtm: 90, rewardPack: 'Gói Bán Dẫn', accentClass: 'border-emerald-400/50 text-emerald-300' },
-  { category: 'LANTHANIDE', label: 'Họ Lantan (57–71)', requiredCount: 2, rewardElc: 600, rewardAtm: 180, rewardPack: 'Gói Đất Hiếm', accentClass: 'border-pink-400/50 text-pink-300' },
-  { category: 'ACTINIDE', label: 'Họ Actini (89–103)', requiredCount: 2, rewardElc: 750, rewardAtm: 220, rewardPack: 'Gói Hạt Nhân', accentClass: 'border-rose-400/50 text-rose-300' },
+  { category: 'ALKALI_METAL', label: 'Kim Loại Kiềm (IA)', requiredCount: 3, rewardElc: 400, rewardAtm: 20, rewardPack: 'Gói Kim Loại Kiềm', accentClass: 'border-coral-reaction/50 text-coral-reaction' },
+  { category: 'ALKALINE_EARTH', label: 'Kim Loại Kiềm Thổ (IIA)', requiredCount: 3, rewardElc: 400, rewardAtm: 20, rewardPack: 'Gói Kiềm Thổ', accentClass: 'border-copper/50 text-copper' },
+  { category: 'NONMETAL', label: 'Phi Kim Cơ Bản', requiredCount: 4, rewardElc: 500, rewardAtm: 25, rewardPack: 'Gói Phi Kim', accentClass: 'border-yellow-400/50 text-yellow-300' },
+  { category: 'HALOGEN', label: 'Nhóm Halogen (VIIA)', requiredCount: 2, rewardElc: 500, rewardAtm: 25, rewardPack: 'Gói Halogen', accentClass: 'border-purple-400/50 text-purple-300' },
+  { category: 'NOBLE_GAS', label: 'Khí Hiếm (VIIIA)', requiredCount: 2, rewardElc: 550, rewardAtm: 30, rewardPack: 'Gói Khiên Khí Hiếm', accentClass: 'border-teal-400/50 text-teal-300' },
+  { category: 'TRANSITION_METAL', label: 'Kim Loại Chuyển Tiếp', requiredCount: 5, rewardElc: 700, rewardAtm: 35, rewardPack: 'Gói Chuyển Tiếp', accentClass: 'border-cyan-ion/50 text-cyan-300' },
+  { category: 'POST_TRANSITION', label: 'Kim Loại Sau Chuyển Tiếp', requiredCount: 2, rewardElc: 450, rewardAtm: 22, rewardPack: 'Gói Hợp Kim', accentClass: 'border-blue-400/50 text-blue-300' },
+  { category: 'METALLOID', label: 'Bán Kim (Á Kim)', requiredCount: 2, rewardElc: 450, rewardAtm: 22, rewardPack: 'Gói Bán Dẫn', accentClass: 'border-emerald-400/50 text-emerald-300' },
+  { category: 'LANTHANIDE', label: 'Họ Lantan (57–71)', requiredCount: 2, rewardElc: 850, rewardAtm: 45, rewardPack: 'Gói Đất Hiếm', accentClass: 'border-pink-400/50 text-pink-300' },
+  { category: 'ACTINIDE', label: 'Họ Actini (89–103)', requiredCount: 2, rewardElc: 1000, rewardAtm: 55, rewardPack: 'Gói Hạt Nhân', accentClass: 'border-rose-400/50 text-rose-300' },
 ];
 
 const CODEX_MILESTONES_STORAGE_KEY = 'elementa_codex_group_milestones_v1';

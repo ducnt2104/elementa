@@ -178,6 +178,23 @@ export const App: React.FC = () => {
   const [profile, setProfile] = useState<PlayerProfile>(() => GameStorage.loadProfile());
   const [settings, setSettings] = useState<UserSettings>(() => GameStorage.loadSettings());
   const [rustUser, setRustUser] = useState<PublicUser | null>(() => rustApiClient.getCachedUser());
+
+  // Keep local profile ELC/ATM strictly synchronized with authoritative authenticated user wallet
+  const syncProfileWalletFromUser = useCallback((user: PublicUser | null) => {
+    if (!user) return;
+    setProfile((prev) => {
+      if (prev.knowledgeTokens === user.elc && (prev.elementalShards || 0) === user.atm) {
+        return prev;
+      }
+      const next: PlayerProfile = {
+        ...prev,
+        knowledgeTokens: user.elc,
+        elementalShards: user.atm,
+      };
+      GameStorage.saveProfile(next);
+      return next;
+    });
+  }, []);
   const [unreadInboxCount, setUnreadInboxCount] = useState<number>(0);
   const [broadcastBanner, setBroadcastBanner] = useState<BroadcastBannerPayload | null>(null);
 
@@ -248,6 +265,7 @@ export const App: React.FC = () => {
     const unsubUser = rustApiClient.subscribeUser((user) => {
       if (!alive) return;
       setRustUser(user);
+      syncProfileWalletFromUser(user);
       if (user) {
         restorePersistedTheme(user.equipped?.theme, user.owned_items);
       }
@@ -302,6 +320,7 @@ export const App: React.FC = () => {
         .then(async (res) => {
           if (!alive) return;
           setRustUser(res.user);
+          syncProfileWalletFromUser(res.user);
           restorePersistedTheme(res.user.equipped?.theme, res.user.owned_items);
           try {
             const inbox = await rustApiClient.getInbox();
@@ -361,10 +380,32 @@ export const App: React.FC = () => {
     }
   }, [rustUser, isInActiveMatch]);
 
+  // Sync initial cached user wallet on mount
+  useEffect(() => {
+    if (rustUser) {
+      syncProfileWalletFromUser(rustUser);
+    }
+  }, [rustUser?.id, rustUser?.elc, rustUser?.atm, syncProfileWalletFromUser]);
+
   const updateProfile = useCallback((updater: (prev: PlayerProfile) => PlayerProfile) => {
     setProfile((prev) => {
       const next = updater(prev);
       GameStorage.saveProfile(next);
+      // Mirror ELC/ATM wallet updates immediately onto live header state when authenticated
+      if (
+        next.knowledgeTokens !== prev.knowledgeTokens ||
+        (next.elementalShards || 0) !== (prev.elementalShards || 0)
+      ) {
+        setRustUser((curr) =>
+          curr
+            ? {
+                ...curr,
+                elc: Math.max(0, Math.floor(next.knowledgeTokens)),
+                atm: Math.max(0, Math.floor(next.elementalShards || 0)),
+              }
+            : curr,
+        );
+      }
       return next;
     });
   }, []);
@@ -392,6 +433,7 @@ export const App: React.FC = () => {
 
   const handleAuthChange = useCallback((user: PublicUser | null) => {
     setRustUser(user);
+    syncProfileWalletFromUser(user);
     if (user) {
       restorePersistedTheme(user.equipped?.theme, user.owned_items);
       const token = rustApiClient.getToken();
@@ -432,8 +474,8 @@ export const App: React.FC = () => {
   // Persist TCG rewards to backend DB (when logged in) + local profile
   const handleTcgMatchFinished = useCallback(
     async (payload: TcgMatchSummaryPayload): Promise<TcgPersistedRewards> => {
-      const fallbackElc = payload.won ? 110 + payload.reactionsTriggered * 10 : 40;
-      const fallbackAtm = payload.won ? (payload.mode === 'RANKED' ? 25 : 15) : 5;
+      const fallbackElc = payload.won ? 150 + payload.reactionsTriggered * 15 : 50;
+      const fallbackAtm = payload.won ? (payload.mode === 'RANKED' ? 20 : 12) : 3;
       const fallbackXp = payload.won ? 120 : 45;
 
       let finalRewards: TcgPersistedRewards = {
@@ -452,6 +494,7 @@ export const App: React.FC = () => {
             reactions_triggered: payload.reactionsTriggered,
           });
           setRustUser(res.user);
+          syncProfileWalletFromUser(res.user);
           finalRewards = {
             elc: res.rewards.elc,
             atm: res.rewards.atm,
@@ -465,8 +508,12 @@ export const App: React.FC = () => {
 
       updateProfile((prev) => ({
         ...prev,
-        knowledgeTokens: prev.knowledgeTokens + finalRewards.elc,
-        elementalShards: (prev.elementalShards || 0) + finalRewards.atm,
+        knowledgeTokens: finalRewards.syncedToServer
+          ? prev.knowledgeTokens
+          : prev.knowledgeTokens + finalRewards.elc,
+        elementalShards: finalRewards.syncedToServer
+          ? (prev.elementalShards || 0)
+          : (prev.elementalShards || 0) + finalRewards.atm,
         xp: prev.xp + finalRewards.xp,
         stats: {
           ...prev.stats,
@@ -478,7 +525,7 @@ export const App: React.FC = () => {
 
       return finalRewards;
     },
-    [updateProfile],
+    [updateProfile, syncProfileWalletFromUser],
   );
 
   // Persist MOBA rewards to backend DB (when logged in) + local profile
@@ -490,8 +537,8 @@ export const App: React.FC = () => {
       setSavingMobaRewards(true);
 
       const fallbackRewards: MobaPersistedRewards = {
-        elc: debrief.knowledgeTokensEarned || (isWin ? 120 : 45),
-        atm: isWin ? 20 : 5,
+        elc: isWin ? 160 : 55,
+        atm: isWin ? 12 : 3,
         xp: debrief.xpEarned || (isWin ? 130 : 50),
         syncedToServer: false,
       };
@@ -501,8 +548,10 @@ export const App: React.FC = () => {
         setSavingMobaRewards(false);
         updateProfile((prev) => ({
           ...prev,
-          knowledgeTokens: prev.knowledgeTokens + r.elc,
-          elementalShards: (prev.elementalShards || 0) + r.atm,
+          knowledgeTokens: r.syncedToServer ? prev.knowledgeTokens : prev.knowledgeTokens + r.elc,
+          elementalShards: r.syncedToServer
+            ? (prev.elementalShards || 0)
+            : (prev.elementalShards || 0) + r.atm,
           xp: prev.xp + r.xp,
           stats: {
             ...prev.stats,
@@ -522,6 +571,7 @@ export const App: React.FC = () => {
           })
           .then((res) => {
             setRustUser(res.user);
+            syncProfileWalletFromUser(res.user);
             finalizeLocal({
               elc: res.rewards.elc,
               atm: res.rewards.atm,
@@ -534,7 +584,7 @@ export const App: React.FC = () => {
         finalizeLocal(fallbackRewards);
       }
     },
-    [updateProfile],
+    [updateProfile, syncProfileWalletFromUser],
   );
 
   // Global UI zoom helper (clamped 80%–130% via root font-size so sticky bars & scroll never break!)
@@ -927,7 +977,10 @@ export const App: React.FC = () => {
           <RewardsHubTab
             profile={profile}
             rustUser={rustUser}
-            onUserChange={(u) => setRustUser(u)}
+            onUserChange={(u) => {
+              setRustUser(u);
+              syncProfileWalletFromUser(u);
+            }}
             onUpdateProfile={updateProfile}
             onRequireAuth={() => setShowAuthModal(true)}
             onOpenGiftcode={() => {
@@ -950,7 +1003,10 @@ export const App: React.FC = () => {
             <Suspense fallback={<ViewLoadingFallback />}>
               <AdminConsoleTab
                 user={rustUser}
-                onUserChange={(u) => setRustUser(u)}
+                onUserChange={(u) => {
+              setRustUser(u);
+              syncProfileWalletFromUser(u);
+            }}
                 onRequireAuth={() => setShowAuthModal(true)}
               />
             </Suspense>
@@ -1102,7 +1158,10 @@ export const App: React.FC = () => {
             onClose={() => setShowInboxModal(false)}
             initialTab={inboxInitialTab}
             user={rustUser}
-            onUserChange={(u) => setRustUser(u)}
+            onUserChange={(u) => {
+              setRustUser(u);
+              syncProfileWalletFromUser(u);
+            }}
             onUnreadCountChange={setUnreadInboxCount}
           />
         </Suspense>

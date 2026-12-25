@@ -47,13 +47,13 @@ export interface DailyLoginRewardDay {
 }
 
 export const DAILY_LOGIN_CALENDAR: DailyLoginRewardDay[] = [
-  { day: 1, title: 'Ngày 1: Khởi Đầu Hóa Học', type: 'SHARDS', shards: 200, icon: '💎' },
-  { day: 2, title: 'Ngày 2: Túi Bài Cơ Bản', type: 'PACK', packType: 'BASIC_PACK', shards: 50, icon: '📦' },
-  { day: 3, title: 'Ngày 3: Mảnh Năng Lượng', type: 'SHARDS', shards: 350, icon: '💎' },
-  { day: 4, title: 'Ngày 4: Thẻ Độc Quyền Al₂O₃', type: 'CARD', cardId: 'card_comp_fe2o3', cardName: 'Hỏa Thần Nhiệt Nhôm — Al₂O₃', shards: 100, icon: '🔥' },
-  { day: 5, title: 'Ngày 5: Túi Bài Nguyên Tố', type: 'PACK', packType: 'ELEMENT_PACK', shards: 150, icon: '✨' },
-  { day: 6, title: 'Ngày 6: Kinh Nghiệm & Tri Thức', type: 'XP_TOKENS', xp: 1000, tokens: 500, shards: 200, icon: '📜' },
-  { day: 7, title: 'Ngày 7: Hộp Quà Hoàng Kim', type: 'JACKPOT', packType: 'ULTRA_RARE_PACK', shards: 1000, tokens: 1000, xp: 2000, icon: '👑' }
+  { day: 1, title: 'Ngày 1: Khởi Đầu Hóa Học', type: 'XP_TOKENS', tokens: 250, icon: '🪙' },
+  { day: 2, title: 'Ngày 2: Túi Bài Cơ Bản', type: 'PACK', packType: 'Gói Cơ Bản', tokens: 150, icon: '📦' },
+  { day: 3, title: 'Ngày 3: Tinh Thể Atomium', type: 'SHARDS', shards: 20, icon: '⚛️' },
+  { day: 4, title: 'Ngày 4: Thẻ Độc Quyền Al₂O₃', type: 'CARD', cardId: 'card_comp_fe2o3', cardName: 'Hỏa Thần Nhiệt Nhôm — Al₂O₃', tokens: 300, icon: '🔥' },
+  { day: 5, title: 'Ngày 5: Túi Bài Nguyên Tố', type: 'PACK', packType: 'Gói Nguyên Tố', shards: 25, icon: '✨' },
+  { day: 6, title: 'Ngày 6: Kho Báu ELC & Kinh Nghiệm', type: 'XP_TOKENS', xp: 1000, tokens: 600, icon: '📜' },
+  { day: 7, title: 'Ngày 7: Rương Hoàng Kim (ELC + ATM)', type: 'JACKPOT', packType: 'Rương UR/SEC', shards: 60, tokens: 1500, xp: 2000, icon: '👑' }
 ];
 
 export const CANONICAL_TIMED_EVENTS: TimedEventDefinition[] = [
@@ -61,7 +61,7 @@ export const CANONICAL_TIMED_EVENTS: TimedEventDefinition[] = [
     id: 'event_chemical_revolution_2026',
     title: 'ĐẠI CÁCH MẠNG HÓA HỌC (CHEMICAL REVOLUTION)',
     subtitle: 'Sự Kiện Thi Đấu Toàn Máy Chủ — Tuần Lễ Vàng',
-    description: 'Tham gia các trận so tài đỉnh cao, kích hoạt chuỗi phản ứng xúc tác và tổng hợp các quái thú hợp chất để nhận thẻ bài giới hạn và rương Shards khổng lồ.',
+    description: 'Tham gia các trận so tài đỉnh cao, kích hoạt chuỗi phản ứng xúc tác và tổng hợp các quái thú hợp chất để nhận thẻ bài giới hạn cùng phần thưởng ELC & tinh thể ATM giá trị cao.',
     badge: 'SỰ KIỆN NÓNG',
     themeColor: 'from-amber-600 via-rose-600 to-purple-800',
     startDate: new Date(Date.now() - 2 * 24 * 3600 * 1000).toISOString(),
@@ -72,8 +72,8 @@ export const CANONICAL_TIMED_EVENTS: TimedEventDefinition[] = [
       { id: 'obj_comp_5', title: 'Tổng hợp 5 quái thú hợp chất trên sân đấu', targetCount: 5, currentCount: 0, trackingType: 'COMPOUNDS_CREATED', isCompleted: false }
     ],
     rewards: {
-      knowledgeTokens: 1500,
-      elementalShards: 800,
+      knowledgeTokens: 2000,
+      elementalShards: 80,
       xp: 2500,
       cardPackType: 'EVENT',
       exclusiveCardId: 'card_comp_h2o',
@@ -84,7 +84,7 @@ export const CANONICAL_TIMED_EVENTS: TimedEventDefinition[] = [
     id: 'event_acid_base_symposium',
     title: 'HỘI THẢO CÂN BẰNG AXIT — BAZƠ',
     subtitle: 'Chiến Dịch Khám Phá pH & Dung Dịch Đệm',
-    description: 'Vận dụng chuẩn độ axit - bazơ, quan sát bước nhảy pH và giải quyết các câu đố Le Chatelier để rinh về các gói bài Phép Đặc Nhiệm.',
+    description: 'Vận dụng chuẩn độ axit - bazơ, quan sát bước nhảy pH và giải quyết các câu đố Le Chatelier để rinh về gói bài Phép Đặc Nhiệm, ELC và tinh thể ATM.',
     badge: 'GIÁO DỤC GDPT',
     themeColor: 'from-cyan-600 via-blue-700 to-indigo-900',
     startDate: new Date(Date.now() - 1 * 24 * 3600 * 1000).toISOString(),
@@ -94,8 +94,8 @@ export const CANONICAL_TIMED_EVENTS: TimedEventDefinition[] = [
       { id: 'obj_react_15', title: 'Kích hoạt 15 phản ứng trung hòa hoặc tạo kết tủa', targetCount: 15, currentCount: 0, trackingType: 'REACTIONS_TRIGGERED', isCompleted: false }
     ],
     rewards: {
-      knowledgeTokens: 1000,
-      elementalShards: 500,
+      knowledgeTokens: 1200,
+      elementalShards: 50,
       xp: 1500,
       cardPackType: 'REACTION'
     }
@@ -296,7 +296,7 @@ export class EventsEngine {
 
     return {
       success: true,
-      message: `Nhận thưởng Sự Kiện thành công: +${rew.knowledgeTokens} Tokens, +${rew.elementalShards} Shards, +${rew.xp} XP!`
+      message: `Nhận thưởng Sự Kiện thành công: +${rew.knowledgeTokens.toLocaleString('vi-VN')} ELC, +${rew.elementalShards.toLocaleString('vi-VN')} ATM, +${rew.xp.toLocaleString('vi-VN')} XP!`
     };
   }
 }

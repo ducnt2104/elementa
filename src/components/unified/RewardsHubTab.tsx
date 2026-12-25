@@ -8,6 +8,7 @@ import type { PublicUser } from '../../services/rustApiClient';
 import { MissionsTab } from '../missions/MissionsTab';
 import { BoosterShopTab } from '../shop/BoosterShopTab';
 import { EventsTab } from '../events/EventsTab';
+import { CurrencyValueGuide } from '../ui/CurrencyValueGuide';
 import { sound } from '../../audio/soundEngine';
 import { Award, ShoppingBag, Flame, Gift, Sparkles, Palette } from 'lucide-react';
 
@@ -39,6 +40,9 @@ export const RewardsHubTab: React.FC<RewardsHubTabProps> = ({
   const [subTab, setSubTab] = useState<'MISSIONS' | 'SHOP' | 'EVENTS'>('MISSIONS');
   const [shopMode, setShopMode] = useState<'PACKS' | 'COSMETICS'>('PACKS');
 
+  const displayElc = rustUser ? rustUser.elc : profile.knowledgeTokens;
+  const displayAtm = rustUser ? rustUser.atm : (profile.elementalShards || 0);
+
   return (
     <div className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6 animate-fadeIn">
       {/* Header + 3 Core Sub-Tabs */}
@@ -48,7 +52,8 @@ export const RewardsHubTab: React.FC<RewardsHubTabProps> = ({
             Cửa Hàng &amp; Nhiệm Vụ
           </h1>
           <p className="text-base text-slate-300">
-            Hoàn thành nhiệm vụ nhận ELC/ATM, mở gói thẻ nguyên tố và tham gia sự kiện mùa.
+            Hệ thống tiền tệ thống nhất: <strong className="text-amber-300">ELC</strong> (phổ thông) &amp;{' '}
+            <strong className="text-cyan-300">ATM</strong> (cao cấp · 1 ATM ≈ 10 ELC).
           </p>
         </div>
 
@@ -114,6 +119,13 @@ export const RewardsHubTab: React.FC<RewardsHubTabProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Unified Currency Value Guide (ELC vs ATM · 1 ATM ≈ 10 ELC) */}
+      <CurrencyValueGuide
+        elcBalance={displayElc}
+        atmBalance={displayAtm}
+        defaultExpanded={subTab === 'SHOP'}
+      />
 
       {/* Sub-Tab Content */}
       {subTab === 'MISSIONS' && (

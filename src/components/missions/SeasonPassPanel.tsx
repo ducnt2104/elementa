@@ -3,6 +3,7 @@
 
 import React, { useMemo, useState } from 'react';
 import { PlayerProfile } from '../../domain/types';
+import { UNIFIED_ECONOMY_PRICES } from '../../domain/currencySystem';
 import { sound } from '../../audio/soundEngine';
 import {
   Atom,
@@ -43,102 +44,102 @@ export interface SeasonPassState {
 }
 
 const SEASON_PASS_STORAGE_KEY = 'elementa_season_pass_s1_2026';
-const PREMIUM_UNLOCK_COST_ATM = 300;
-const PREMIUM_UNLOCK_COST_ELC = 1800;
+const PREMIUM_UNLOCK_COST_ATM = UNIFIED_ECONOMY_PRICES.SEASON_PASS_PREMIUM_ATM;
+const PREMIUM_UNLOCK_COST_ELC = UNIFIED_ECONOMY_PRICES.SEASON_PASS_PREMIUM_ELC;
 
 export const SEASON_PASS_TIERS: SeasonPassTier[] = [
   {
     tier: 1,
     requiredXp: 0,
-    free: { label: '+150 ELC', elc: 150 },
-    premium: { label: 'Gói Nguyên Tố Khởi Đầu + 80 ATM', atm: 80, packName: 'Gói Nguyên Tố' },
+    free: { label: '+200 ELC', elc: 200 },
+    premium: { label: 'Gói Nguyên Tố Khởi Đầu + 15 ATM', atm: 15, packName: 'Gói Nguyên Tố' },
   },
   {
     tier: 2,
     requiredXp: 250,
-    free: { label: '+60 ATM', atm: 60 },
-    premium: { label: '+300 ELC', elc: 300 },
+    free: { label: '+10 ATM', atm: 10 },
+    premium: { label: '+350 ELC', elc: 350 },
   },
   {
     tier: 3,
     requiredXp: 550,
-    free: { label: 'Gói Phản Ứng Cơ Bản', elc: 120, packName: 'Gói Phản Ứng' },
-    premium: { label: 'Khung Ảnh Tinh Thể Lượng Tử', atm: 100, skinOrCosmeticId: 'frame_quantum_crystal', highlight: true },
+    free: { label: 'Gói Phản Ứng Cơ Bản (+150 ELC)', elc: 150, packName: 'Gói Phản Ứng' },
+    premium: { label: 'Khung Ảnh Tinh Thể Lượng Tử (+20 ATM)', atm: 20, skinOrCosmeticId: 'frame_quantum_crystal', highlight: true },
   },
   {
     tier: 4,
     requiredXp: 900,
-    free: { label: '+200 ELC', elc: 200 },
-    premium: { label: '+120 ATM', atm: 120 },
+    free: { label: '+250 ELC', elc: 250 },
+    premium: { label: '+20 ATM', atm: 20 },
   },
   {
     tier: 5,
     requiredXp: 1300,
-    free: { label: '+100 ATM', atm: 100 },
-    premium: { label: 'Lưng Bài Hạt Nhân Sáng', elc: 350, skinOrCosmeticId: 'cardback_nuclear_core', highlight: true },
+    free: { label: '+15 ATM', atm: 15 },
+    premium: { label: 'Lưng Bài Hạt Nhân Sáng (+450 ELC)', elc: 450, skinOrCosmeticId: 'cardback_nuclear_core', highlight: true },
   },
   {
     tier: 6,
     requiredXp: 1750,
-    free: { label: '+250 ELC', elc: 250 },
-    premium: { label: 'Gói Kim Loại Kiềm x2', elc: 250, atm: 80, packName: 'Gói Kim Loại Kiềm' },
+    free: { label: '+300 ELC', elc: 300 },
+    premium: { label: 'Gói Kim Loại Kiềm x2 (+15 ATM)', elc: 300, atm: 15, packName: 'Gói Kim Loại Kiềm' },
   },
   {
     tier: 7,
     requiredXp: 2250,
-    free: { label: 'Gói Hợp Chất Hiếm', atm: 90, packName: 'Gói Hợp Chất' },
-    premium: { label: '+450 ELC', elc: 450 },
+    free: { label: 'Gói Hợp Chất Hiếm (+15 ATM)', atm: 15, packName: 'Gói Hợp Chất' },
+    premium: { label: '+550 ELC', elc: 550 },
   },
   {
     tier: 8,
     requiredXp: 2800,
-    free: { label: '+300 ELC', elc: 300 },
-    premium: { label: 'Bàn Đấu Phòng Thí Nghiệm Quang Phổ', atm: 150, skinOrCosmeticId: 'board_spectro_lab', highlight: true },
+    free: { label: '+350 ELC', elc: 350 },
+    premium: { label: 'Bàn Đấu Quang Phổ (+25 ATM)', atm: 25, skinOrCosmeticId: 'board_spectro_lab', highlight: true },
   },
   {
     tier: 9,
     requiredXp: 3400,
-    free: { label: '+140 ATM', atm: 140 },
-    premium: { label: '+550 ELC', elc: 550 },
+    free: { label: '+20 ATM', atm: 20 },
+    premium: { label: '+650 ELC', elc: 650 },
   },
   {
     tier: 10,
     requiredXp: 4050,
-    free: { label: 'Gói Sử Thi Nguyên Tố', elc: 350, packName: 'Gói Sử Thi', highlight: true },
-    premium: { label: 'Skin Natri — Ngọn Lửa Plasma', atm: 200, skinOrCosmeticId: 'skin_na_plasma_vanguard', highlight: true },
+    free: { label: 'Gói Sử Thi Nguyên Tố (+450 ELC)', elc: 450, packName: 'Gói Sử Thi', highlight: true },
+    premium: { label: 'Skin Natri — Ngọn Lửa Plasma (+30 ATM)', atm: 30, skinOrCosmeticId: 'skin_na_plasma_vanguard', highlight: true },
   },
   {
     tier: 11,
     requiredXp: 4750,
-    free: { label: '+400 ELC', elc: 400 },
-    premium: { label: '+220 ATM', atm: 220 },
+    free: { label: '+500 ELC', elc: 500 },
+    premium: { label: '+30 ATM', atm: 30 },
   },
   {
     tier: 12,
     requiredXp: 5500,
-    free: { label: '+180 ATM', atm: 180 },
-    premium: { label: 'Gói Phản Ứng Cực Đại x2', elc: 500, packName: 'Gói Cực Đại' },
+    free: { label: '+25 ATM', atm: 25 },
+    premium: { label: 'Gói Phản Ứng Cực Đại x2 (+700 ELC)', elc: 700, packName: 'Gói Cực Đại' },
   },
   {
     tier: 13,
     requiredXp: 6300,
-    free: { label: '+500 ELC', elc: 500 },
-    premium: { label: 'Hiệu Ứng Hạ Gục Siêu Tân Tinh', atm: 250, skinOrCosmeticId: 'fx_kill_supernova', highlight: true },
+    free: { label: '+650 ELC', elc: 650 },
+    premium: { label: 'Hiệu Ứng Hạ Gục Siêu Tân Tinh (+40 ATM)', atm: 40, skinOrCosmeticId: 'fx_kill_supernova', highlight: true },
   },
   {
     tier: 14,
     requiredXp: 7150,
-    free: { label: '+250 ATM', atm: 250 },
-    premium: { label: '+800 ELC + 200 ATM', elc: 800, atm: 200 },
+    free: { label: '+35 ATM', atm: 35 },
+    premium: { label: '+1.000 ELC + 35 ATM', elc: 1000, atm: 35 },
   },
   {
     tier: 15,
     requiredXp: 8100,
-    free: { label: 'Rương Huyền Thoại Mùa 1 (+600 ELC)', elc: 600, atm: 200, highlight: true },
+    free: { label: 'Rương Huyền Thoại Mùa 1 (+900 ELC + 40 ATM)', elc: 900, atm: 40, highlight: true },
     premium: {
-      label: 'Skin Tối Thượng Sắt — Chiến Giáp Lượng Tử',
-      elc: 1000,
-      atm: 400,
+      label: 'Skin Tối Thượng Sắt — Chiến Giáp Lượng Tử (+1.500 ELC + 65 ATM)',
+      elc: 1500,
+      atm: 65,
       skinOrCosmeticId: 'skin_fe_quantum_warden_s1',
       highlight: true,
     },

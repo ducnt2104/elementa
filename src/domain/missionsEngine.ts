@@ -37,7 +37,7 @@ export interface UserMissionProgress {
 }
 
 export const CANONICAL_MISSIONS: MissionDefinition[] = [
-  // --- DAILY MISSIONS ---
+  // --- DAILY MISSIONS (Abundant ELC + Scarce High-Value ATM) ---
   {
     id: 'daily_win_1',
     category: 'DAILY',
@@ -46,7 +46,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Rèn luyện phản xạ tính toán và áp dụng chiến thuật hóa học',
     targetCount: 1,
     trackingKey: 'BATTLES_WON',
-    reward: { knowledgeTokens: 100, elementalShards: 30, xp: 150 }
+    reward: { knowledgeTokens: 180, elementalShards: 5, xp: 150 }
   },
   {
     id: 'daily_reactions_5',
@@ -56,7 +56,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Ghi nhớ bản chất các phản ứng trao đổi, oxi hóa khử và phân hủy',
     targetCount: 5,
     trackingKey: 'REACTIONS_TRIGGERED',
-    reward: { knowledgeTokens: 120, elementalShards: 40, xp: 120 }
+    reward: { knowledgeTokens: 200, elementalShards: 6, xp: 120 }
   },
   {
     id: 'daily_compound_3',
@@ -66,7 +66,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Thực hành cân bằng hệ số tỉ lượng và xác định chất tham gia',
     targetCount: 3,
     trackingKey: 'COMPOUNDS_CREATED',
-    reward: { knowledgeTokens: 150, elementalShards: 50, xp: 200 }
+    reward: { knowledgeTokens: 250, elementalShards: 8, xp: 200 }
   },
   {
     id: 'daily_srs_review',
@@ -76,7 +76,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Củng cố kiến thức theo đường cong lãng quên Ebbinghaus',
     targetCount: 3,
     trackingKey: 'SRS_REVIEWS',
-    reward: { knowledgeTokens: 100, elementalShards: 35, xp: 100 }
+    reward: { knowledgeTokens: 150, elementalShards: 5, xp: 100 }
   },
 
   // --- WEEKLY MISSIONS ---
@@ -88,7 +88,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Thành thạo ứng biến chiến thuật với các bộ bài nguyên tố đối lập',
     targetCount: 10,
     trackingKey: 'BATTLES_WON',
-    reward: { knowledgeTokens: 600, elementalShards: 200, xp: 800, cardPackType: 'RARE' }
+    reward: { knowledgeTokens: 1000, elementalShards: 40, xp: 800, cardPackType: 'RARE' }
   },
   {
     id: 'weekly_reactions_25',
@@ -98,7 +98,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Làm chủ các tương tác nhiệt lượng và nguyên lý Le Chatelier',
     targetCount: 25,
     trackingKey: 'REACTIONS_TRIGGERED',
-    reward: { knowledgeTokens: 500, elementalShards: 150, xp: 600 }
+    reward: { knowledgeTokens: 800, elementalShards: 30, xp: 600 }
   },
   {
     id: 'weekly_compounds_10',
@@ -108,7 +108,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Lắp ghép liên kết cộng hóa trị, liên kết ion và phối trí phức tạp',
     targetCount: 10,
     trackingKey: 'COMPOUNDS_CREATED',
-    reward: { knowledgeTokens: 550, elementalShards: 180, xp: 700, cardPackType: 'COMPOUND' }
+    reward: { knowledgeTokens: 900, elementalShards: 35, xp: 700, cardPackType: 'COMPOUND' }
   },
 
   // --- CHEMISTRY SPECIALIZED MISSIONS ---
@@ -121,7 +121,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     targetCount: 1,
     trackingKey: 'CUSTOM_TRIGGER',
     customCondition: 'H2O',
-    reward: { knowledgeTokens: 200, elementalShards: 150, xp: 300, cardPackType: 'ELEMENT' }
+    reward: { knowledgeTokens: 350, elementalShards: 18, xp: 300, cardPackType: 'ELEMENT' }
   },
   {
     id: 'chem_salt_synthesis',
@@ -132,7 +132,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     targetCount: 1,
     trackingKey: 'CUSTOM_TRIGGER',
     customCondition: 'NaCl',
-    reward: { knowledgeTokens: 200, elementalShards: 150, xp: 300, cardRewardId: 'card_comp_nacl', cardRewardName: 'Kim Thần Tinh Thể — NaCl' }
+    reward: { knowledgeTokens: 350, elementalShards: 18, xp: 300, cardRewardId: 'card_comp_nacl', cardRewardName: 'Kim Thần Tinh Thể — NaCl' }
   },
   {
     id: 'chem_thermite_melt',
@@ -143,7 +143,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     targetCount: 1,
     trackingKey: 'CUSTOM_TRIGGER',
     customCondition: 'THERMITE',
-    reward: { knowledgeTokens: 300, elementalShards: 200, xp: 500, cardRewardId: 'card_comp_fe2o3', cardRewardName: 'Hỏa Thần Nhiệt Nhôm — Al₂O₃' }
+    reward: { knowledgeTokens: 500, elementalShards: 25, xp: 500, cardRewardId: 'card_comp_fe2o3', cardRewardName: 'Hỏa Thần Nhiệt Nhôm — Al₂O₃' }
   },
 
   // --- COLLECTION MISSIONS ---
@@ -155,7 +155,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Thu thập các nguyên tố thuộc chu kỳ 1, 2 và 3',
     targetCount: 10,
     trackingKey: 'ELEMENTS_OWNED',
-    reward: { knowledgeTokens: 250, elementalShards: 200, xp: 300 }
+    reward: { knowledgeTokens: 400, elementalShards: 20, xp: 300 }
   },
   {
     id: 'col_cards_25',
@@ -165,7 +165,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Mở rộng chiều sâu chiến thuật và đa dạng hóa bộ bài',
     targetCount: 25,
     trackingKey: 'COLLECTION_SIZE',
-    reward: { knowledgeTokens: 300, elementalShards: 250, xp: 400, cardPackType: 'BASIC' }
+    reward: { knowledgeTokens: 500, elementalShards: 25, xp: 400, cardPackType: 'BASIC' }
   },
   {
     id: 'col_cards_50',
@@ -175,7 +175,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Xây dựng kho thẻ hoàn chỉnh sẵn sàng cho giải đấu Master Duel',
     targetCount: 50,
     trackingKey: 'COLLECTION_SIZE',
-    reward: { knowledgeTokens: 500, elementalShards: 400, xp: 800, cardPackType: 'RARE' }
+    reward: { knowledgeTokens: 800, elementalShards: 45, xp: 800, cardPackType: 'RARE' }
   },
 
   // --- BEGINNER MISSIONS ---
@@ -187,7 +187,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Làm quen với 6 pha lượt đấu và cơ chế tương tác nguyên tố',
     targetCount: 1,
     trackingKey: 'TUTORIAL_DONE',
-    reward: { knowledgeTokens: 200, elementalShards: 100, xp: 200 }
+    reward: { knowledgeTokens: 300, elementalShards: 12, xp: 200 }
   },
   {
     id: 'beg_deck_craft',
@@ -197,7 +197,7 @@ export const CANONICAL_MISSIONS: MissionDefinition[] = [
     pedagogicalNote: 'Tuân thủ Master Rule về số lượng lá bài chính và Extra Deck',
     targetCount: 1,
     trackingKey: 'DECK_SAVED',
-    reward: { knowledgeTokens: 150, elementalShards: 80, xp: 150 }
+    reward: { knowledgeTokens: 250, elementalShards: 10, xp: 150 }
   }
 ];
 
@@ -385,7 +385,7 @@ export class MissionsEngine {
     return {
       success: true,
       reward: mission.reward,
-      message: `Đã nhận thành công +${mission.reward.knowledgeTokens} Tokens, +${mission.reward.elementalShards} Shards, +${mission.reward.xp} XP!`
+      message: `Đã nhận thành công +${mission.reward.knowledgeTokens.toLocaleString('vi-VN')} ELC, +${mission.reward.elementalShards.toLocaleString('vi-VN')} ATM, +${mission.reward.xp.toLocaleString('vi-VN')} XP!`
     };
   }
 }

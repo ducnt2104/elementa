@@ -1,33 +1,26 @@
 // src/domain/shardsEconomy.ts
-// Elemental Shards Crafting & Recycling Economy Engine for ELEMENTA Tactical TCG
-// Strictly decoupled from Knowledge Tokens; dedicated to targeted card progression.
+// Unified ATM (Atomium) Crafting & Duplicate Recycling Economy Engine for ELEMENTA
+// Legacy `profile.elementalShards` storage key is unified into ATM (1 ATM ≈ 10 ELC).
 
 import { PlayerProfile } from './types';
 import { PlayableCardDef, CardRarity } from './cardGameTypes';
-import { getPlayableCardById, getAllPlayableCards } from '../data/playableCardsData';
+import { getPlayableCardById } from '../data/playableCardsData';
+import { ATM_CRAFTING_COSTS, ATM_RECYCLE_YIELDS } from './currencySystem';
 
 export const SHARD_CRAFTING_COSTS: Record<CardRarity, number> = {
-  COMMON: 60,
-  RARE: 160,
-  SUPER_RARE: 400,
-  ULTRA_RARE: 1000,
-  SECRET_RARE: 2400
+  ...ATM_CRAFTING_COSTS,
 };
 
 export const SHARD_RECYCLE_YIELDS: Record<CardRarity, number> = {
-  COMMON: 15,
-  RARE: 40,
-  SUPER_RARE: 100,
-  ULTRA_RARE: 250,
-  SECRET_RARE: 600
+  ...ATM_RECYCLE_YIELDS,
 };
 
 export function getCardCraftingCost(card: PlayableCardDef): number {
-  return SHARD_CRAFTING_COSTS[card.rarity] || 160;
+  return SHARD_CRAFTING_COSTS[card.rarity] || 16;
 }
 
 export function getCardRecycleYield(card: PlayableCardDef): number {
-  return SHARD_RECYCLE_YIELDS[card.rarity] || 40;
+  return SHARD_RECYCLE_YIELDS[card.rarity] || 4;
 }
 
 export interface DuplicateScanResult {
@@ -66,7 +59,7 @@ export function scanDuplicateCards(collection: Record<string, number>): Duplicat
 }
 
 /**
- * Crafts a specific card using player's Elemental Shards.
+ * Crafts a specific card using player's unified ATM balance.
  */
 export function craftCardWithShards(
   profile: PlayerProfile,
@@ -83,7 +76,7 @@ export function craftCardWithShards(
   if (currentShards < cost) {
     return {
       success: false,
-      message: `Không đủ Elemental Shards! Cần ${cost} Shards (Hiện có: ${currentShards} Shards).`
+      message: `Không đủ ATM! Cần ${cost.toLocaleString('vi-VN')} ATM (Hiện có: ${currentShards.toLocaleString('vi-VN')} ATM).`
     };
   }
 
@@ -105,7 +98,7 @@ export function craftCardWithShards(
     type: 'CARD_CRAFT' as const,
     amount: cost,
     timestamp: new Date().toISOString(),
-    detail: `Chế tạo thẻ bài [${card.name}] (${card.rarity}) bằng ${cost} Elemental Shards.`
+    detail: `Chế tạo thẻ bài [${card.name}] (${card.rarity}) bằng ${cost} ATM.`
   };
 
   const updatedProfile: PlayerProfile = {
@@ -117,13 +110,13 @@ export function craftCardWithShards(
 
   return {
     success: true,
-    message: `Chế tạo thành công thẻ [${card.name}]! (-${cost} Elemental Shards)`,
+    message: `Chế tạo thành công thẻ [${card.name}]! (-${cost} ATM)`,
     updatedProfile
   };
 }
 
 /**
- * Disenchants all duplicate card copies (>3) in player collection into Elemental Shards.
+ * Disenchants all duplicate card copies (>3) in player collection into unified ATM.
  */
 export function recycleDuplicates(
   profile: PlayerProfile
@@ -151,7 +144,7 @@ export function recycleDuplicates(
     type: 'CARD_RECYCLE' as const,
     amount: scan.totalShardsEarned,
     timestamp: new Date().toISOString(),
-    detail: `Phân rã ${scan.totalCardsToRecycle} thẻ trùng lặp, nhận ${scan.totalShardsEarned} Elemental Shards.`
+    detail: `Phân rã ${scan.totalCardsToRecycle} thẻ trùng lặp, nhận ${scan.totalShardsEarned} ATM.`
   };
 
   const updatedProfile: PlayerProfile = {
@@ -165,7 +158,7 @@ export function recycleDuplicates(
     success: true,
     countRecycled: scan.totalCardsToRecycle,
     shardsGained: scan.totalShardsEarned,
-    message: `Phân rã thành công ${scan.totalCardsToRecycle} thẻ trùng! Nhận +${scan.totalShardsEarned} Elemental Shards.`,
+    message: `Phân rã thành công ${scan.totalCardsToRecycle} thẻ trùng! Nhận +${scan.totalShardsEarned} ATM.`,
     updatedProfile
   };
 }

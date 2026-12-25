@@ -530,14 +530,14 @@ const MISC_ITEMS_EMOTES: readonly MiscShopOffer[] = [
   },
   {
     id: 'item_shard_cache_500',
-    name_vi: 'Hộp 300 Mảnh Nguyên Tố',
-    kind_vi: 'Vật Phẩm Chế Tạo',
-    badge_vi: '+300 Mảnh',
-    description_vi: 'Bổ sung tức thì 300 Mảnh/Bụi Nguyên Tố để chế tạo lá bài còn thiếu.',
+    name_vi: 'Rương Quy Đổi 50 ATM',
+    kind_vi: 'Quy Đổi Tinh Thể',
+    badge_vi: '+50 ATM',
+    description_vi: 'Quy đổi trực tiếp 500 ELC thành 50 ATM cao cấp (đúng tỷ giá chuẩn 1 ATM = 10 ELC) để chế tạo thẻ hoặc mua ngoại trang.',
     rarity: 'Rare',
     currency: 'ELC',
-    price: 600,
-    accentColor: '#C084FC',
+    price: 500,
+    accentColor: '#22D3EE',
   },
   {
     id: 'banner_quantum_champion',
@@ -841,11 +841,11 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
 
         const isDup = ownedCards.has(picked.id) || ownedCards.has(picked.symbol_or_formula);
         const yieldMap: Record<CardRarity, number> = {
-          Common: 10,
-          Rare: 25,
-          Epic: 60,
-          Legendary: 180,
-          MythicIsotope: 400,
+          Common: 2,
+          Rare: 4,
+          Epic: 10,
+          Legendary: 25,
+          MythicIsotope: 60,
         };
         if (isDup) {
           picked.isDuplicate = true;
@@ -863,8 +863,7 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
       updateLocalWallet((prev) => ({
         ...prev,
         elc: pack.currency === 'ELC' ? prev.elc - totalCost : prev.elc,
-        atm: pack.currency === 'ATM' ? prev.atm - totalCost : prev.atm,
-        dust: prev.dust + dustGained,
+        atm: (pack.currency === 'ATM' ? prev.atm - totalCost : prev.atm) + dustGained,
         pity: nextPity,
         ownedCardIds: Array.from(ownedCards),
       }));
@@ -963,8 +962,7 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
       updateLocalWallet((prev) => ({
         ...prev,
         elc: opts.currency === 'ELC' ? prev.elc - opts.price : prev.elc,
-        atm: opts.currency === 'ATM' ? prev.atm - opts.price : prev.atm,
-        dust: prev.dust + (opts.bonusDust ?? 0),
+        atm: (opts.currency === 'ATM' ? prev.atm - opts.price : prev.atm) + (opts.bonusDust ?? 0),
         ownedIds: Array.from(
           new Set([...prev.ownedIds, opts.id, ...(opts.serverItemId ? [opts.serverItemId] : [])]),
         ),
@@ -1123,20 +1121,21 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-extrabold tabular-nums">
-          <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-200">
+          <div
+            title="ELC — Tiền phổ thông kiếm mỗi trận (1×)"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-amber-200"
+          >
             <Coins className="h-4 w-4 text-amber-300 shrink-0" />
             <span>{fmtNum(displayElc)}</span>
-            <span className="text-[10px] text-amber-400">ELC</span>
+            <span className="text-[11px] text-amber-400">ELC</span>
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2 text-cyan-200">
+          <div
+            title="ATM — Tinh thể cao cấp (1 ATM ≈ 10 ELC)"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-500/35 bg-cyan-500/10 px-3 py-2 text-cyan-200"
+          >
             <Atom className="h-4 w-4 text-cyan-300 shrink-0" />
             <span>{fmtNum(displayAtm)}</span>
-            <span className="text-[10px] text-cyan-400">ATM</span>
-          </div>
-          <div className="inline-flex items-center gap-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-violet-200">
-            <Sparkles className="h-4 w-4 text-violet-300 shrink-0" />
-            <span>{fmtNum(displayDust)}</span>
-            <span className="text-[10px] text-violet-400">Mảnh</span>
+            <span className="text-[11px] text-cyan-400">ATM</span>
           </div>
           {!user && onRequireAuth && (
             <button
@@ -1198,7 +1197,7 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
                   Hệ Thống Bảo Hiểm Minh Bạch & Đột Phá Nâng Hạng (Fake-out Upgrade)
                 </div>
                 <div className="text-xs text-slate-300">
-                  Mỗi 10 lần mở chắc chắn nhận ≥1 thẻ <strong className="text-amber-300">Huyền Thoại / Thần Thoại</strong>. Thẻ trùng tự động đổi thành Mảnh Nguyên Tố.
+                  Mỗi 10 lần mở chắc chắn nhận ≥1 thẻ <strong className="text-amber-300">Huyền Thoại / Thần Thoại</strong>. Thẻ trùng tự động quy đổi thành tinh thể <strong className="text-cyan-300">ATM</strong>.
                 </div>
               </div>
             </div>
@@ -1734,7 +1733,7 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
                         name_vi: it.name_vi,
                         currency: it.currency,
                         price: it.price,
-                        bonusDust: isConsumable ? 300 : 0,
+                        bonusDust: isConsumable ? 50 : 0,
                       })
                     }
                     className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 py-2 text-xs font-black text-slate-950 hover:brightness-110 transition"

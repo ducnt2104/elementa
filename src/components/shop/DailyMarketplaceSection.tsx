@@ -1,13 +1,17 @@
 // src/components/shop/DailyMarketplaceSection.tsx
-// Daily Free Rewards & Rotating Individual Singles Marketplace for ELEMENTA Booster Shop
-// Includes Daily Free 100 Shards, Daily Free Pack, and 4 Rotating Daily Elemental/Compound Cards
+// Daily Free Rewards & Rotating Individual Singles Marketplace for ELEMENTA
+// Unified Two-Tier Economy:
+// - Daily Free Gift: +200 ELC (Everyday Currency) + 1 Free Booster Pack
+// - Singles: Common/Rare/Super Rare priced in ELC (80/220/550 ELC), Ultra/Secret Rare exclusive in ATM (65 ATM)
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { PlayerProfile } from '../../domain/types';
 import { PlayableCardDef } from '../../domain/cardGameTypes';
 import { PLAYABLE_CARDS } from '../../data/playableCardsData';
+import { UNIFIED_ECONOMY_PRICES, UnifiedCurrencyCode } from '../../domain/currencySystem';
 import { sound } from '../../audio/soundEngine';
 import {
+  Atom,
   Gift,
   Coins,
   Sparkles,
@@ -16,9 +20,6 @@ import {
   Package,
   ShoppingBag,
   Award,
-  Zap,
-  ArrowRight,
-  ShieldAlert
 } from 'lucide-react';
 
 export interface DailyMarketplaceProps {
@@ -30,8 +31,8 @@ export interface DailyMarketplaceProps {
 
 interface DailyCardOffering {
   card: PlayableCardDef;
-  priceTokens: number;
-  priceShards?: number;
+  currency: UnifiedCurrencyCode;
+  price: number;
   discountPercent?: number;
 }
 
@@ -102,23 +103,24 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
     const ultraRareCard = ultraRareCandidates[(dayOfYear * 23) % (ultraRareCandidates.length || 1)] || PLAYABLE_CARDS[3];
 
     return [
-      { card: commonCard, priceTokens: 60, discountPercent: 20 },
-      { card: rareCard, priceTokens: 180, discountPercent: 15 },
-      { card: superRareCard, priceTokens: 420, priceShards: 150, discountPercent: 25 },
-      { card: ultraRareCard, priceTokens: 900, priceShards: 350, discountPercent: 30 }
+      { card: commonCard, currency: 'ELC', price: UNIFIED_ECONOMY_PRICES.DAILY_SINGLE_COMMON_ELC, discountPercent: 20 },
+      { card: rareCard, currency: 'ELC', price: UNIFIED_ECONOMY_PRICES.DAILY_SINGLE_RARE_ELC, discountPercent: 15 },
+      { card: superRareCard, currency: 'ELC', price: UNIFIED_ECONOMY_PRICES.DAILY_SINGLE_SUPER_RARE_ELC, discountPercent: 25 },
+      { card: ultraRareCard, currency: 'ATM', price: UNIFIED_ECONOMY_PRICES.DAILY_SINGLE_ULTRA_RARE_ATM, discountPercent: 35 }
     ];
   }, []);
 
-  const handleClaimFreeShards = () => {
+  const handleClaimFreeDailyElc = () => {
     if (freeClaims.freeShardsClaimed) return;
+    const rewardElc = UNIFIED_ECONOMY_PRICES.DAILY_FREE_ELC;
     sound.playVictory();
     onUpdateProfile((prev) => ({
       ...prev,
-      elementalShards: (prev.elementalShards || 0) + 100
+      knowledgeTokens: prev.knowledgeTokens + rewardElc
     }));
     const next = { ...freeClaims, freeShardsClaimed: true };
     saveDailyState(next);
-    setNotification('Nhận thành công +100 Elemental Shards miễn phí hôm nay!');
+    setNotification(`Nhận thành công +${rewardElc.toLocaleString('vi-VN')} ELC miễn phí hôm nay!`);
     setTimeout(() => setNotification(null), 4000);
   };
 
@@ -132,9 +134,14 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
   const handleBuySingleCard = (offer: DailyCardOffering) => {
     if (freeClaims.purchasedCardIds.includes(offer.card.id)) return;
 
-    if (profile.knowledgeTokens < offer.priceTokens) {
+    const currentBalance =
+      offer.currency === 'ATM' ? (profile.elementalShards || 0) : profile.knowledgeTokens;
+
+    if (currentBalance < offer.price) {
       sound.playErrorFizzle();
-      setNotification(`Không đủ Knowledge Tokens! Cần ${offer.priceTokens} Tokens (Bạn có: ${profile.knowledgeTokens}).`);
+      setNotification(
+        `Không đủ ${offer.currency}! Cần ${offer.price.toLocaleString('vi-VN')} ${offer.currency} (Bạn có: ${currentBalance.toLocaleString('vi-VN')} ${offer.currency}).`,
+      );
       setTimeout(() => setNotification(null), 4000);
       return;
     }
@@ -145,7 +152,12 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
       nextCollection[offer.card.id] = (nextCollection[offer.card.id] || 0) + 1;
       return {
         ...prev,
-        knowledgeTokens: prev.knowledgeTokens - offer.priceTokens,
+        knowledgeTokens:
+          offer.currency === 'ELC' ? prev.knowledgeTokens - offer.price : prev.knowledgeTokens,
+        elementalShards:
+          offer.currency === 'ATM'
+            ? Math.max(0, (prev.elementalShards || 0) - offer.price)
+            : (prev.elementalShards || 0),
         cardCollection: nextCollection
       };
     });
@@ -155,7 +167,9 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
       purchasedCardIds: [...freeClaims.purchasedCardIds, offer.card.id]
     };
     saveDailyState(next);
-    setNotification(`Mua thành công thẻ bài: ${offer.card.name}!`);
+    setNotification(
+      `Mua thành công thẻ bài: ${offer.card.name} (-${offer.price.toLocaleString('vi-VN')} ${offer.currency})!`,
+    );
     setTimeout(() => setNotification(null), 4000);
   };
 
@@ -194,30 +208,33 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
 
       {/* 1. Daily Free Welfare Row */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Free 100 Shards */}
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-cyan-950/60 to-slate-900 border border-cyan-500/30 flex items-center justify-between gap-4">
+        {/* Free Daily ELC */}
+        <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-950/50 to-slate-900 border border-amber-500/35 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-xl bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-300 shrink-0">
-              <Sparkles className="w-6 h-6 text-cyan-400" />
+            <div className="w-12 h-12 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+              <Coins className="w-6 h-6 text-amber-400" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 uppercase">
+                <span className="text-xs font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/40 uppercase">
                   Miễn Phí Mỗi Ngày
                 </span>
               </div>
-              <h3 className="text-sm font-bold text-white mt-1">100 Elemental Shards</h3>
-              <p className="text-xs text-slate-400">Dùng chế tác thẻ bài</p>
+              <h3 className="text-base font-bold text-white mt-1">
+                +{UNIFIED_ECONOMY_PRICES.DAILY_FREE_ELC.toLocaleString('vi-VN')} ELC
+              </h3>
+              <p className="text-xs text-slate-300">Tiền phổ thông mua Gói Bài &amp; Thẻ lẻ</p>
             </div>
           </div>
 
           <button
-            onClick={handleClaimFreeShards}
+            type="button"
+            onClick={handleClaimFreeDailyElc}
             disabled={freeClaims.freeShardsClaimed}
-            className={`px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-md shrink-0 ${
+            className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-md shrink-0 ${
               freeClaims.freeShardsClaimed
                 ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
-                : 'bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-black shadow-cyan-500/25 animate-pulse'
+                : 'bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 text-slate-950 font-black shadow-amber-500/25'
             }`}
           >
             {freeClaims.freeShardsClaimed ? (
@@ -228,7 +245,7 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
             ) : (
               <>
                 <Gift className="w-4 h-4" />
-                <span>Nhận +100 Shards</span>
+                <span>Nhận +{UNIFIED_ECONOMY_PRICES.DAILY_FREE_ELC} ELC</span>
               </>
             )}
           </button>
@@ -348,10 +365,22 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
                 {/* Price & Action */}
                 <div className="pt-4 space-y-2">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">Giá Bán:</span>
-                    <div className="flex items-center gap-1 font-bold text-amber-300 font-mono">
-                      <Coins className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{offer.priceTokens} Tokens</span>
+                    <span className="text-slate-400">
+                      {offer.currency === 'ATM' ? 'Giá Đặc Quyền ATM:' : 'Giá Bán:'}
+                    </span>
+                    <div
+                      className={`flex items-center gap-1 font-bold font-mono text-sm ${
+                        offer.currency === 'ATM' ? 'text-cyan-300' : 'text-amber-300'
+                      }`}
+                    >
+                      {offer.currency === 'ATM' ? (
+                        <Atom className="w-4 h-4 text-cyan-400" />
+                      ) : (
+                        <Coins className="w-4 h-4 text-amber-400" />
+                      )}
+                      <span>
+                        {offer.price.toLocaleString('vi-VN')} {offer.currency}
+                      </span>
                     </div>
                   </div>
 
@@ -368,10 +397,12 @@ export const DailyMarketplaceSection: React.FC<DailyMarketplaceProps> = ({
                     <button
                       onClick={() => handleBuySingleCard(offer)}
                       disabled={isPurchased}
-                      className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
+                      className={`flex-1 min-h-[42px] py-2 px-3 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 transition-all ${
                         isPurchased
                           ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
-                          : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black shadow-md shadow-amber-500/20'
+                          : offer.currency === 'ATM'
+                            ? 'bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-110 text-slate-950 font-black shadow-md shadow-cyan-500/20'
+                            : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black shadow-md shadow-amber-500/20'
                       }`}
                     >
                       {isPurchased ? (

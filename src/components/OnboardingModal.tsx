@@ -41,11 +41,11 @@ const ONBOARDING_STEPS = [
   },
   {
     badge: 'Bước 3 / 3',
-    title: 'Kiếm ELC / ATM Nâng Cấp Bộ Bài & Tướng',
+    title: 'Hệ Thống Tiền Tệ Thống Nhất: ELC & ATM',
     icon: <Coins className="w-8 h-8 text-emerald-300" />,
     description:
-      'Hoàn thành trận đấu, nhiệm vụ và sự kiện để nhận ELC & ATM. Tiến độ mở khóa nguyên tố được dùng chung giữa Bộ Bài TCG và Tướng MOBA.',
-    tip: 'Bạn luôn có thể xem lại hướng dẫn này bất kỳ lúc nào qua nút "?" trên thanh Header.',
+      'ELC là tiền phổ thông kiếm dồi dào mỗi trận để mua Gói Bài (150 ELC), Thẻ Lẻ & mở Tướng. ATM là tinh thể cao cấp quý gấp 10 lần (1 ATM ≈ 10 ELC) dùng Chế Tạo Thẻ chỉ định, mua thẻ UR/SEC và Ngoại Trang.',
+    tip: 'Bạn luôn có thể nhấn "?" để xem bảng Phím Tắt hoặc mở lại hướng dẫn này bất kỳ lúc nào.',
   },
 ] as const;
 

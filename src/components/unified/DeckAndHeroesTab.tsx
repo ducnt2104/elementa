@@ -8,6 +8,7 @@ import type { PublicUser } from '../../services/rustApiClient';
 import { TacticalDeckBuilderTab } from '../deck/TacticalDeckBuilderTab';
 import { HEROES_CATALOG } from '../../game/data/heroesData';
 import { evaluateCrossModeSynergy } from '../../domain/crossModeSynergy';
+import { UNIFIED_ECONOMY_PRICES } from '../../domain/currencySystem';
 import { sound } from '../../audio/soundEngine';
 import {
   Layers,
@@ -31,7 +32,7 @@ export interface DeckAndHeroesTabProps {
   onLaunchMobaWithHero: (heroId: string) => void;
 }
 
-const HERO_UNLOCK_COST = 500;
+const HERO_UNLOCK_COST = UNIFIED_ECONOMY_PRICES.HERO_UNLOCK_ELC;
 
 export const DeckAndHeroesTab: React.FC<DeckAndHeroesTabProps> = ({
   profile,

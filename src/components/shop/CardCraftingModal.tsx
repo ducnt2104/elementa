@@ -1,6 +1,6 @@
 // src/components/shop/CardCraftingModal.tsx
-// Dedicated Card Crafting & Duplicate Disenchant Chamber using Elemental Shards
-// Allows players to craft specific cards or recycle extra copies (>3) into Elemental Shards.
+// Dedicated Card Crafting & Duplicate Disenchant Chamber using Unified ATM (Atomium)
+// Allows players to craft specific cards or recycle extra copies (>3) into ATM (1 ATM ≈ 10 ELC).
 
 import React, { useState, useMemo } from 'react';
 import { PlayerProfile } from '../../domain/types';
@@ -123,25 +123,27 @@ export const CardCraftingModal: React.FC<CardCraftingModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="font-serif font-black text-lg sm:text-xl text-ivory tracking-wider">
-                  XƯỞNG CHẾ TẠO & PHÂN RÃ THẺ BÀI
+                  XƯỞNG CHẾ TẠO &amp; PHÂN RÃ THẺ BÀI
                 </h2>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-bold border border-cyan-500/40">
-                  ELEMENTAL SHARDS
+                <span className="text-xs font-mono px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-bold border border-cyan-400/50">
+                  DÙNG ATM (1 ATM ≈ 10 ELC)
                 </span>
               </div>
-              <p className="text-xs text-ivory-muted mt-0.5">
-                Chế tạo trực tiếp thẻ bài mong muốn hoặc phân rã bản sao trùng lặp (&gt;3 lá) để thu hồi Shards.
+              <p className="text-xs sm:text-sm text-slate-300 mt-0.5">
+                Chế tạo trực tiếp thẻ bài mong muốn bằng tinh thể cao cấp ATM hoặc phân rã bản sao dư (&gt;3 lá) để thu hồi ATM.
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            {/* Shards Balance Capsule */}
-            <div className="px-3.5 py-1.5 rounded-xl bg-obsidian/80 border border-cyan-500/50 flex items-center gap-2 shadow-inner">
-              <Sparkles className="w-4 h-4 text-cyan-400" />
+            {/* ATM Balance Capsule */}
+            <div className="px-3.5 py-1.5 rounded-xl bg-slate-950/90 border border-cyan-400/50 flex items-center gap-2 shadow-inner">
+              <Atom className="w-5 h-5 text-cyan-300" />
               <div className="text-right">
-                <div className="text-[10px] text-ivory-muted font-mono leading-none">Mảnh Nguyên Tố</div>
-                <div className="text-sm font-black font-mono text-cyan-300">{currentShards.toLocaleString()}</div>
+                <div className="text-xs text-slate-400 font-mono leading-none">Số dư ATM</div>
+                <div className="text-base font-black font-mono text-cyan-300">
+                  {currentShards.toLocaleString('vi-VN')} ATM
+                </div>
               </div>
             </div>
 
@@ -181,8 +183,8 @@ export const CardCraftingModal: React.FC<CardCraftingModalProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-ivory-muted mt-0.5">
-                Quy tắc TCG: Giữ lại 3 bản sao tối đa cho mỗi lá bài. Các bản sao thứ 4 trở đi có thể phân rã thành Shards.
+              <p className="text-xs text-slate-300 mt-0.5">
+                Quy tắc TCG: Giữ lại tối đa 3 bản sao cho mỗi lá bài. Các bản sao thứ 4 trở đi có thể phân rã thu hồi ATM cao cấp.
               </p>
             </div>
           </div>
@@ -190,14 +192,14 @@ export const CardCraftingModal: React.FC<CardCraftingModalProps> = ({
           <button
             onClick={handleExecuteRecycle}
             disabled={dupScan.totalCardsToRecycle <= 0}
-            className={`px-4 py-2 rounded-xl text-xs font-bold font-mono transition-all flex items-center gap-2 ${
+            className={`min-h-[42px] px-4 py-2 rounded-xl text-xs font-bold font-mono transition-all flex items-center gap-2 ${
               dupScan.totalCardsToRecycle > 0
                 ? 'bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-obsidian shadow-lg hover:scale-105 active:scale-95'
                 : 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
             }`}
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Phân rã (+{dupScan.totalShardsEarned} Shards)</span>
+            <span>Phân rã (+{dupScan.totalShardsEarned.toLocaleString('vi-VN')} ATM)</span>
           </button>
         </div>
 
@@ -221,11 +223,11 @@ export const CardCraftingModal: React.FC<CardCraftingModalProps> = ({
               className="px-2.5 py-1.5 rounded-lg bg-obsidian border border-navy-light text-xs text-ivory focus:border-cyan-400 focus:outline-none font-mono"
             >
               <option value="ALL">Mọi Độ Hiếm</option>
-              <option value="COMMON">Common (60 Shards)</option>
-              <option value="RARE">Rare (160 Shards)</option>
-              <option value="SUPER_RARE">Super Rare (400 Shards)</option>
-              <option value="ULTRA_RARE">Ultra Rare (1,000 Shards)</option>
-              <option value="SECRET_RARE">Secret Rare (2,400 Shards)</option>
+              <option value="COMMON">Common ({SHARD_CRAFTING_COSTS.COMMON} ATM)</option>
+              <option value="RARE">Rare ({SHARD_CRAFTING_COSTS.RARE} ATM)</option>
+              <option value="SUPER_RARE">Super Rare ({SHARD_CRAFTING_COSTS.SUPER_RARE} ATM)</option>
+              <option value="ULTRA_RARE">Ultra Rare ({SHARD_CRAFTING_COSTS.ULTRA_RARE} ATM)</option>
+              <option value="SECRET_RARE">Secret Rare ({SHARD_CRAFTING_COSTS.SECRET_RARE} ATM)</option>
             </select>
 
             <select
@@ -298,7 +300,7 @@ export const CardCraftingModal: React.FC<CardCraftingModalProps> = ({
                         Có: {owned}/3
                       </span>
                       <span className={canAfford && !isMax ? 'text-cyan-300 font-bold' : 'text-slate-500'}>
-                        {cost} Shards
+                        {cost} ATM
                       </span>
                     </div>
                   </div>
@@ -328,16 +330,16 @@ export const CardCraftingModal: React.FC<CardCraftingModalProps> = ({
                   </div>
                   <div className="flex items-center justify-between text-ivory-muted font-mono">
                     <span>Chi phí chế tạo:</span>
-                    <span className="text-cyan-300 font-bold">{getCardCraftingCost(selectedCard)} Shards</span>
+                    <span className="text-cyan-300 font-bold">{getCardCraftingCost(selectedCard)} ATM</span>
                   </div>
                   <div className="flex items-center justify-between text-ivory-muted font-mono">
-                    <span>Shards hiện có:</span>
-                    <span className="text-ivory font-bold">{currentShards} Shards</span>
+                    <span>ATM hiện có:</span>
+                    <span className="text-ivory font-bold">{currentShards.toLocaleString('vi-VN')} ATM</span>
                   </div>
                   <div className="flex items-center justify-between text-ivory-muted font-mono pt-1 border-t border-navy-light/40">
                     <span>Sau chế tạo:</span>
                     <span className={currentShards >= getCardCraftingCost(selectedCard) ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
-                      {currentShards - getCardCraftingCost(selectedCard)} Shards
+                      {(currentShards - getCardCraftingCost(selectedCard)).toLocaleString('vi-VN')} ATM
                     </span>
                   </div>
                 </div>
@@ -351,8 +353,8 @@ export const CardCraftingModal: React.FC<CardCraftingModalProps> = ({
                 {/* Craft Button */}
                 {confirmCraft ? (
                   <div className="space-y-2 animate-fadeIn">
-                    <p className="text-[11px] text-amber-300 text-center font-bold">
-                      Xác nhận tiêu {getCardCraftingCost(selectedCard)} Shards để chế tạo lá bài này?
+                    <p className="text-xs text-amber-300 text-center font-bold">
+                      Xác nhận tiêu {getCardCraftingCost(selectedCard)} ATM để chế tạo lá bài này?
                     </p>
                     <div className="flex items-center gap-2">
                       <button
@@ -386,8 +388,8 @@ export const CardCraftingModal: React.FC<CardCraftingModalProps> = ({
                       {(collectionOwned[selectedCard.id] || 0) >= 3
                         ? 'Đã đạt tối đa 3 lá'
                         : currentShards >= getCardCraftingCost(selectedCard)
-                        ? `Chế Tạo (-${getCardCraftingCost(selectedCard)} Shards)`
-                        : `Thiếu ${getCardCraftingCost(selectedCard) - currentShards} Shards`}
+                        ? `Chế Tạo (-${getCardCraftingCost(selectedCard)} ATM)`
+                        : `Thiếu ${getCardCraftingCost(selectedCard) - currentShards} ATM`}
                     </span>
                   </button>
                 )}

@@ -332,11 +332,13 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* RIGHT: Clean Wallet (ELC / ATM) + Inbox + Mute + Help (?) + Account Avatar */}
           <div className="flex items-center gap-1 sm:gap-1.5 xl:gap-2 shrink-0">
-            {/* ELC / ATM Wallet with clear spacing & compact mobile fit */}
+            {/* ELC / ATM Wallet with clear 10:1 value differentiation tooltip */}
             <button
               type="button"
               onClick={() => handleSelect('REWARDS')}
-              title={`Số dư: ${Math.floor(elcBalance).toLocaleString('vi-VN')} ELC · ${Math.floor(atmBalance).toLocaleString('vi-VN')} ATM — Mở Cửa Hàng & Nhiệm Vụ`}
+              data-ux-tip="ELC (Phổ thông) · ATM (Cao cấp: 1 ATM ≈ 10 ELC)"
+              data-ux-tip-pos="bottom"
+              title={`Ví Thống Nhất: ${Math.floor(elcBalance).toLocaleString('vi-VN')} ELC (Tiền phổ thông) · ${Math.floor(atmBalance).toLocaleString('vi-VN')} ATM (Tinh thể cao cấp, 1 ATM ≈ 10 ELC) — Nhấn để mở Cửa Hàng`}
               className="min-h-[44px] px-2 xl:px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-900/90 hover:border-cyan-400/50 flex items-center gap-1.5 xl:gap-2 font-mono text-[13px] xl:text-sm font-bold tabular-nums transition shrink-0"
             >
               <span className="inline-flex items-center gap-1 text-amber-300 whitespace-nowrap">

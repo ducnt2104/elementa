@@ -611,11 +611,11 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
           {phase === 'reveal' && (
             <div className="w-full space-y-4">
               {duplicateCount > 0 && (
-                <div className="mx-auto flex max-w-xl items-center justify-center gap-2 rounded-xl border border-amber-400/40 bg-amber-500/10 px-3.5 py-2 text-xs font-bold text-amber-200">
-                  <Sparkles className="h-4 w-4 text-amber-300 shrink-0" />
+                <div className="mx-auto flex max-w-xl items-center justify-center gap-2 rounded-xl border border-cyan-400/45 bg-cyan-500/10 px-3.5 py-2 text-xs font-bold text-cyan-200">
+                  <Sparkles className="h-4 w-4 text-cyan-300 shrink-0" />
                   <span>
                     Tự động quy đổi {duplicateCount} lá trùng thành{' '}
-                    <strong className="text-amber-300">+{totalDupShards} Mảnh Nguyên Tố</strong>!
+                    <strong className="text-cyan-300">+{totalDupShards} ATM</strong>!
                   </span>
                 </div>
               )}
@@ -695,8 +695,8 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
                             </div>
 
                             {card.isDuplicate && (
-                              <div className="mt-1 rounded bg-amber-500/20 px-1.5 py-0.5 text-center text-[10px] font-bold text-amber-300">
-                                Trùng +{card.dustYield ?? 15} Mảnh
+                              <div className="mt-1 rounded bg-cyan-500/20 px-1.5 py-0.5 text-center text-[10px] font-bold text-cyan-200">
+                                Trùng +{card.dustYield ?? 2} ATM
                               </div>
                             )}
                           </div>
@@ -741,7 +741,7 @@ export const BoosterTearModal: React.FC<BoosterTearModalProps> = ({
                   Bảo hiểm Huyền Thoại: {clampedPity}/{pityThreshold}
                 </span>
                 {totalDupShards > 0 && (
-                  <span className="text-amber-300">+{totalDupShards} Mảnh</span>
+                  <span className="text-cyan-300">+{totalDupShards} ATM</span>
                 )}
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
