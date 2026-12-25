@@ -110,6 +110,18 @@ async fn static_cache_headers_middleware(req: Request, next: Next) -> Response {
         return resp;
     }
 
+    if content_type == "text/html" {
+        resp.headers_mut().insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        );
+    } else if content_type == "text/css" {
+        resp.headers_mut().insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("text/css; charset=utf-8"),
+        );
+    }
+
     let is_immutable_asset = resp.status().is_success()
         && !content_type.contains("text/html")
         && (path.starts_with("/assets/")
@@ -127,8 +139,10 @@ async fn static_cache_headers_middleware(req: Request, next: Next) -> Response {
         || !path.contains('.')
         || content_type.contains("text/html")
     {
-        resp.headers_mut()
-            .insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        resp.headers_mut().insert(
+            CACHE_CONTROL,
+            HeaderValue::from_static("no-cache, no-store, must-revalidate"),
+        );
     }
 
     resp

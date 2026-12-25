@@ -7,22 +7,28 @@ import './index.css';
 // Apply persisted UI theme variables before first render to prevent theme flash
 restorePersistedTheme();
 
-// PWA Service Worker Registration (root-anchored so sub-routes never break asset paths)
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// Actively remove legacy Cache-First Service Workers & purge stale caches so Render deploys
+// never serve outdated HTML pointing to deleted hashed CSS/JS assets.
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
-      .then((registration) => {
-        void registration.update();
-      })
-      .catch((err) => {
-        console.warn('Service Worker registration failed:', err);
-      });
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) =>
+        Promise.all(registrations.map((reg) => reg.unregister().catch(() => false))),
+      )
+      .catch(() => {});
+
+    if ('caches' in window) {
+      void window.caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((key) => window.caches.delete(key))))
+        .catch(() => {});
+    }
   });
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <App />
-  </React.StrictMode>
+  </React.StrictMode>,
 );

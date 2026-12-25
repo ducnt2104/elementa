@@ -239,12 +239,12 @@ async fn test_healthz_moka_cache_and_static_spa_headers() {
         .await
         .unwrap();
     assert_eq!(spa_resp.status(), StatusCode::OK);
-    assert_eq!(
+    assert!(
         spa_resp
             .headers()
             .get(header::CACHE_CONTROL)
-            .and_then(|v| v.to_str().ok()),
-        Some("no-cache")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("no-cache"))
     );
     let body_bytes = spa_resp.into_body().collect().await.unwrap().to_bytes();
     assert!(String::from_utf8_lossy(&body_bytes).contains("ELEMENTA v4"));
@@ -2528,13 +2528,15 @@ async fn test_css_static_guard_and_one_time_tutorial_persistence() {
             .await
             .unwrap();
         assert_eq!(spa.status(), StatusCode::OK, "SPA route {route} should return 200");
-        assert_eq!(
-            spa.headers()
-                .get(header::CACHE_CONTROL)
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            "no-cache"
+        let spa_cc = spa
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(
+            spa_cc.contains("no-cache"),
+            "SPA route {route} expected no-cache, got {spa_cc}"
         );
     }
 

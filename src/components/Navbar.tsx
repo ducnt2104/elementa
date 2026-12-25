@@ -425,10 +425,10 @@ export const Navbar: React.FC<NavbarProps> = ({
           ===================================================================== */}
       <nav
         aria-label="Điều hướng di động"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 pb-safe"
+        className="flex lg:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-950/95 backdrop-blur-md border-t border-slate-800 pb-safe"
       >
         <div
-          className={`grid h-[64px] px-1 ${
+          className={`w-full grid h-[64px] px-1 ${
             coreTabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4'
           }`}
         >
