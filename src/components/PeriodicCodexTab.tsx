@@ -287,7 +287,9 @@ import {
   Lock,
   ZoomIn,
   ZoomOut,
-  Link2
+  Link2,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 
 export interface PeriodicCodexTabProps {
@@ -364,6 +366,13 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
   const [atomViewMode, setAtomViewMode] = useState<'3D' | '2D'>('3D');
   const [showMilestonesPanel, setShowMilestonesPanel] = useState<boolean>(false);
   const periodicViewportRef = useRef<HTMLDivElement | null>(null);
+  const mainTabsStripRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollMainTabs = (dir: -1 | 1) => {
+    const el = mainTabsStripRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * 320, behavior: 'smooth' });
+  };
 
   const { isSpaceHeld: isPeriodicSpacePan, isPanning: isPeriodicPanning } = useScrollablePanZoom(
     periodicViewportRef,
@@ -651,23 +660,39 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
 
   return (
     <div className="space-y-6 animate-fadeIn pb-16">
-      {/* Top Header & Main Mode Navigation */}
-      <div className="bg-navy/80 p-5 rounded-2xl border border-navy-light/60 backdrop-blur space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h2 className="font-serif text-2xl font-bold text-ivory flex items-center gap-2">
-              <span>Bách Khoa Hóa Học & Bảng Tuần Hoàn</span>
-              <span className="text-xs font-mono font-normal px-2.5 py-0.5 rounded bg-cyan-ion/20 text-cyan-ion border border-cyan-ion/40">
-                118 Nguyên Tố • 326 Hợp Chất • 312 Phản Ứng
-              </span>
-            </h2>
-            <p className="text-xs text-ivory-muted mt-1">
-              Tra cứu chuẩn hóa GDPT 2018 & IUPAC: Cấu hình electron, χ Pauling, I₁, trạng thái, liên kết, và thông số chiến thuật.
-            </p>
+      {/* Top Header & Main Mode Navigation (Wide Horizontal Title + Smooth Scrollable Tabs with Arrows) */}
+      <div className="bg-navy/85 p-5 rounded-2xl border border-navy-light/60 backdrop-blur space-y-4">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="font-serif text-2xl sm:text-3xl font-black text-white leading-tight">
+                  Bách Khoa Hóa Học &amp; Bảng Tuần Hoàn
+                </h2>
+                <span className="text-xs sm:text-sm font-mono font-bold px-3 py-1 rounded-lg bg-cyan-500/15 text-cyan-200 border border-cyan-400/40 whitespace-nowrap">
+                  118 Nguyên Tố • 326 Hợp Chất • 312 Phản Ứng
+                </span>
+              </div>
+              <p className="text-sm text-slate-300 leading-relaxed">
+                Tra cứu chuẩn hóa GDPT 2018 &amp; IUPAC: Cấu hình electron, χ Pauling, I₁, trạng thái, liên kết và thông số chiến thuật.
+              </p>
+            </div>
           </div>
 
-          {/* Main Tab Switches */}
-          <div className="flex items-center gap-2 bg-obsidian/60 p-1.5 rounded-xl border border-navy-light/50">
+          {/* Horizontal Scrollable Category Tabs with Left / Right Arrows */}
+          <div className="flex items-center gap-2 w-full min-w-0">
+            <button
+              type="button"
+              onClick={() => scrollMainTabs(-1)}
+              aria-label="Cuộn danh mục sang trái"
+              className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div
+              ref={mainTabsStripRef}
+              className="flex-1 min-w-0 flex items-center gap-2 bg-obsidian/65 p-1.5 rounded-xl border border-navy-light/50 overflow-x-auto scrollbar-none [&>button]:whitespace-nowrap [&>button]:shrink-0"
+            >
             <button
               onClick={() => {
                 sound.playUiClick();
@@ -3402,7 +3427,16 @@ export const PeriodicCodexTab: React.FC<PeriodicCodexTabProps> = ({
               }`}
             >
               <Sparkles className="w-4 h-4 text-emerald-300" />
-              <span>FRET Đơn Phân Tử smFRET & Kích Thích Xen Kẽ ALEX (E-S Diagram & HMM)</span>
+              <span>FRET Đơn Phân Tử smFRET &amp; Kích Thích Xen Kẽ ALEX (E-S Diagram &amp; HMM)</span>
+            </button>
+          </div>
+            <button
+              type="button"
+              onClick={() => scrollMainTabs(1)}
+              aria-label="Cuộn danh mục sang phải"
+              className="min-w-[38px] min-h-[38px] rounded-xl bg-slate-950/90 hover:bg-slate-800 border border-slate-700 text-slate-200 flex items-center justify-center shrink-0 transition"
+            >
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
         </div>

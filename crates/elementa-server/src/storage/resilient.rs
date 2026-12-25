@@ -1,4 +1,4 @@
-use crate::auth::bootstrap_super_admin;
+use crate::auth::{bootstrap_super_admin, purge_legacy_demo_accounts};
 use crate::cache::AppCache;
 use crate::config::ServerConfig;
 use crate::error::AppResult;
@@ -166,6 +166,7 @@ pub fn spawn_mongo_reconnect_loop(
             .await
             {
                 Ok(mongo) => {
+                    let _ = purge_legacy_demo_accounts(&mongo).await;
                     if let Err(boot_err) = bootstrap_super_admin(&mongo, &config).await {
                         tracing::warn!(
                             error = %boot_err,
@@ -234,6 +235,10 @@ impl StorageBackend for SwitchableStore {
 
     async fn get_user_by_email(&self, email: &str) -> AppResult<Option<UserRecord>> {
         self.active().get_user_by_email(email).await
+    }
+
+    async fn delete_user_by_email(&self, email: &str) -> AppResult<bool> {
+        self.active().delete_user_by_email(email).await
     }
 
     async fn update_user(&self, user: &UserRecord) -> AppResult<()> {
@@ -509,6 +514,9 @@ mod tests {
         }
         async fn get_user_by_email(&self, email: &str) -> AppResult<Option<UserRecord>> {
             self.0.get_user_by_email(email).await
+        }
+        async fn delete_user_by_email(&self, email: &str) -> AppResult<bool> {
+            self.0.delete_user_by_email(email).await
         }
         async fn update_user(&self, user: &UserRecord) -> AppResult<()> {
             self.0.update_user(user).await

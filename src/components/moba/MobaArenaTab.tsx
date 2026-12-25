@@ -4,12 +4,18 @@
 // Bottom Bar: 3 Core Skills (Q/W/E) + Basic Attack (Space) + Special Reaction (R) + Mobile Joystick.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { MobaEngine } from '../../game/engine/mobaEngine';
+import { MobaEngine, type MobaEngineSnapshot } from '../../game/engine/mobaEngine';
 import { MobaRenderer } from '../../game/rendering/mobaRenderer';
 import { MobaMatchDebrief } from '../../game/types';
 import { BotDifficulty } from '../../game/ai/mobaBotAi';
 import { UserSettings } from '../../storage/localStore';
 import { computeJoystickInput } from '../../game/controls/virtualJoystick';
+import {
+  clearActiveMatchSnapshot,
+  saveActiveMatchSnapshot,
+} from '../../domain/matchPersistence';
+import { recordDiscoveredReaction } from '../../domain/reactionPokedex';
+import { MAP_CONFIG } from '../../game/maps/periodicRiftMap';
 import { ModalPortal } from '../ui/ModalPortal';
 import { sound } from '../../audio/soundEngine';
 import {
@@ -48,6 +54,8 @@ export interface MobaArenaTabProps {
   mobaSubMode?: MobaArenaSubMode;
   initialHeroId?: string;
   initialDifficulty?: BotDifficulty;
+  matchId?: string;
+  initialEngineSnapshot?: MobaEngineSnapshot;
   onMatchStateChange?: (active: boolean) => void;
   isActiveView?: boolean;
 }
@@ -71,18 +79,30 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
   mobaSubMode = 'QUICK_3MIN',
   initialHeroId = 'hero_na_brawler',
   initialDifficulty = 'STANDARD',
+  matchId,
+  initialEngineSnapshot,
   onMatchStateChange,
   isActiveView = true,
 }) => {
+  const activeMatchIdRef = useRef<string>(matchId || `moba_${Date.now()}`);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<MobaEngine | null>(null);
   const rendererRef = useRef<MobaRenderer | null>(null);
   const rafIdRef = useRef<number | null>(null);
   const reactionTimerRef = useRef<number | null>(null);
+  const killBannerTimerRef = useRef<number | null>(null);
   const heldKeysRef = useRef<Set<string>>(new Set());
   const finishedRef = useRef<boolean>(false);
   const lastReactionTsRef = useRef<number>(-1);
+  const prevTotalBlueKillsRef = useRef<number>(0);
+  const hitstopUntilRef = useRef<number>(0);
+  const minimapDraggingRef = useRef<boolean>(false);
+  const [killBanner, setKillBanner] = useState<{
+    title: string;
+    subtitle: string;
+    accent: 'gold' | 'crimson' | 'cyan';
+  } | null>(null);
 
   const joystickBaseRef = useRef<HTMLDivElement | null>(null);
   const joystickTouchIdRef = useRef<number | null>(null);
@@ -146,11 +166,17 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
     };
   }, [onMatchStateChange]);
 
-  // Initialize Engine & Renderer cleanly
+  // Initialize Engine & Renderer cleanly (+ Anti-F5 Snapshot Restore & 1s Auto-Save Heartbeat)
   useEffect(() => {
     finishedRef.current = false;
     lastReactionTsRef.current = -1;
     const engine = new MobaEngine(initialHeroId, engineMode, initialDifficulty);
+    if (initialEngineSnapshot) {
+      engine.restoreSnapshot(initialEngineSnapshot);
+    }
+    prevTotalBlueKillsRef.current = engine.heroes
+      .filter((h) => h.team === 'BLUE')
+      .reduce((sum, h) => sum + h.kda.kills, 0);
     engineRef.current = engine;
 
     if (canvasRef.current && minimapCanvasRef.current) {
@@ -166,8 +192,26 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
     const onResize = () => rendererRef.current?.resize();
     window.addEventListener('resize', onResize);
 
+    // Periodic 1s snapshot heartbeat for instant F5 auto-reconnect
+    const snapshotTimer = window.setInterval(() => {
+      if (finishedRef.current || !engineRef.current) return;
+      if (engineRef.current.status !== 'IN_PROGRESS') return;
+      saveActiveMatchSnapshot({
+        version: 2,
+        game: 'MOBA',
+        savedAt: Date.now(),
+        payload: {
+          matchId: activeMatchIdRef.current,
+          subMode: mobaSubMode,
+          heroId: initialHeroId,
+          engineSnapshot: engineRef.current.serializeSnapshot(),
+        },
+      });
+    }, 1000);
+
     return () => {
       window.removeEventListener('resize', onResize);
+      window.clearInterval(snapshotTimer);
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
@@ -176,10 +220,22 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
         window.clearTimeout(reactionTimerRef.current);
         reactionTimerRef.current = null;
       }
+      if (killBannerTimerRef.current !== null) {
+        window.clearTimeout(killBannerTimerRef.current);
+        killBannerTimerRef.current = null;
+      }
       engineRef.current = null;
       rendererRef.current = null;
     };
-  }, [initialHeroId, engineMode, initialDifficulty, settings?.graphicsQuality, settings?.reducedMotion]);
+  }, [
+    initialHeroId,
+    engineMode,
+    initialDifficulty,
+    mobaSubMode,
+    initialEngineSnapshot,
+    settings?.graphicsQuality,
+    settings?.reducedMotion,
+  ]);
 
   // Helper: Find target world point for instant responsive skill cast
   const resolveSkillTargetWorld = useCallback((): { x: number; y: number } => {
@@ -268,6 +324,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
             ? 'VICTORY'
             : 'DEFEAT';
       }
+      clearActiveMatchSnapshot('moba');
       onMatchStateChange?.(false);
       onMatchFinished(engine.generateMatchDebrief());
     },
@@ -307,16 +364,21 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
           }
         }
 
+        // 30-50ms Hitstop micro-pause on major kills & chemical detonations for punchy game feel
+        const inHitstop = now < hitstopUntilRef.current;
+
         // Fixed timestep physics & AI updates (capped at 3 steps/frame to avoid spiral of death)
-        accumulator += frameDelta;
-        let subSteps = 0;
-        while (accumulator >= FIXED_DT && subSteps < 3) {
-          engine.update(FIXED_DT);
-          accumulator -= FIXED_DT;
-          subSteps += 1;
+        if (!inHitstop) {
+          accumulator += frameDelta;
+          let subSteps = 0;
+          while (accumulator >= FIXED_DT && subSteps < 3) {
+            engine.update(FIXED_DT);
+            accumulator -= FIXED_DT;
+            subSteps += 1;
+          }
         }
 
-        renderer.render(engine, frameDelta);
+        renderer.render(engine, inHitstop ? frameDelta * 0.15 : frameDelta);
 
         // Quick 3-minute countdown end check
         if (isQuickMode && engine.matchTimeSeconds >= QUICK_MATCH_DURATION_SECS) {
@@ -330,15 +392,23 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
           return;
         }
 
-        // Reaction popup banner
+        // Reaction popup banner + 42ms hitstop + Reaction Pokédex unlock!
         if (
           engine.latestReactionAlert &&
           engine.latestReactionAlert.timestamp !== lastReactionTsRef.current
         ) {
           lastReactionTsRef.current = engine.latestReactionAlert.timestamp;
+          hitstopUntilRef.current = now + 42;
+          renderer.triggerScreenShake(9);
           setReactionBanner({
             name: engine.latestReactionAlert.rule.name_vi,
             equation: engine.latestReactionAlert.equation,
+          });
+          recordDiscoveredReaction({
+            reactionId: `moba_${engine.latestReactionAlert.rule.id}`,
+            equation: engine.latestReactionAlert.equation,
+            titleVi: engine.latestReactionAlert.rule.name_vi,
+            sourceMode: 'MOBA',
           });
           if (reactionTimerRef.current !== null) {
             window.clearTimeout(reactionTimerRef.current);
@@ -346,6 +416,28 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
           reactionTimerRef.current = window.setTimeout(() => {
             setReactionBanner(null);
           }, 3500);
+        }
+
+        // Liên Quân / Free Fire Kill Announcement Banner + Hitstop
+        const liveBlueKills = engine.heroes
+          .filter((h) => h.team === 'BLUE')
+          .reduce((a, h) => a + h.kda.kills, 0);
+        if (liveBlueKills > prevTotalBlueKillsRef.current) {
+          const delta = liveBlueKills - prevTotalBlueKillsRef.current;
+          prevTotalBlueKillsRef.current = liveBlueKills;
+          hitstopUntilRef.current = now + 45;
+          renderer.triggerScreenShake(12);
+          const banner =
+            liveBlueKills === 1
+              ? { title: '⚔️ CHIẾN CÔNG ĐẦU!', subtitle: 'Đội Xanh mở điểm hạ gục đầu tiên!', accent: 'gold' as const }
+              : delta >= 2 || liveBlueKills >= 4
+                ? { title: '☢️ HỦY DIỆT HẠT NHÂN!', subtitle: `Chuỗi ${liveBlueKills} hạ gục áp đảo chiến trường!`, accent: 'crimson' as const }
+                : { title: '🔥 PHẢN ỨNG KÉP!', subtitle: `Hạ gục tướng địch (${liveBlueKills} điểm)!`, accent: 'cyan' as const };
+          setKillBanner(banner);
+          if (killBannerTimerRef.current !== null) {
+            window.clearTimeout(killBannerTimerRef.current);
+          }
+          killBannerTimerRef.current = window.setTimeout(() => setKillBanner(null), 3200);
         }
 
         // Throttled 10Hz HUD state sync (never blocks 60FPS render loop)
@@ -869,8 +961,24 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
         </div>
       </header>
 
+      {/* KILL ANNOUNCEMENT BANNER (Liên Quân / Free Fire style) */}
+      {killBanner && (
+        <div
+          className={`absolute top-20 left-1/2 -translate-x-1/2 z-50 px-6 py-3 rounded-2xl border-2 shadow-2xl backdrop-blur-md text-center animate-slideDown ${
+            killBanner.accent === 'gold'
+              ? 'bg-gradient-to-r from-amber-950/95 via-yellow-900/90 to-amber-950/95 border-amber-300 text-amber-100'
+              : killBanner.accent === 'crimson'
+                ? 'bg-gradient-to-r from-rose-950/95 via-fuchsia-950/90 to-rose-950/95 border-rose-400 text-rose-100'
+                : 'bg-gradient-to-r from-cyan-950/95 via-sky-900/90 to-cyan-950/95 border-cyan-300 text-cyan-100'
+          }`}
+        >
+          <div className="text-lg sm:text-xl font-black tracking-wide">{killBanner.title}</div>
+          <div className="text-xs sm:text-sm font-semibold opacity-90">{killBanner.subtitle}</div>
+        </div>
+      )}
+
       {/* REACTION NOTIFICATION TOAST */}
-      {reactionBanner && (
+      {reactionBanner && !killBanner && (
         <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 px-5 py-3 rounded-2xl bg-slate-900/95 border-2 border-amber-400 shadow-2xl flex items-center gap-3 animate-slideDown">
           <Sparkles className="w-6 h-6 text-amber-300 shrink-0" />
           <div>
@@ -918,12 +1026,43 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
         }`}
       />
 
-      {/* Hidden/Compact Minimap Canvas (bottom-right desktop only) */}
-      <div className="hidden lg:block absolute bottom-4 right-4 z-30 rounded-2xl overflow-hidden border-2 border-slate-700 bg-slate-950 shadow-2xl">
-        <canvas ref={minimapCanvasRef} className="w-36 h-36 block" />
+      {/* Interactive Real-Time Minimap (Fixed duplicate ref bug! Click/Drag to scout map) */}
+      <div
+        title="Click hoặc kéo trên Minimap để soi bản đồ (Nhấn C để khóa lại về Tướng)"
+        className="absolute bottom-24 right-3 sm:bottom-4 sm:right-4 z-30 rounded-2xl overflow-hidden border-2 border-cyan-400/55 bg-slate-950/95 shadow-2xl shadow-cyan-500/20"
+      >
+        <div className="px-2 py-0.5 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between text-[10px] font-mono text-cyan-300 font-bold">
+          <span>MINIMAP</span>
+          <span className="text-slate-400">Soi bản đồ</span>
+        </div>
+        <canvas
+          ref={minimapCanvasRef}
+          onMouseDown={(e) => {
+            e.stopPropagation();
+            minimapDraggingRef.current = true;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const wx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * MAP_CONFIG.WIDTH;
+            const wy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * MAP_CONFIG.HEIGHT;
+            rendererRef.current?.panCameraToWorld(wx, wy);
+            setIsCameraLocked(false);
+          }}
+          onMouseMove={(e) => {
+            if (!minimapDraggingRef.current) return;
+            e.stopPropagation();
+            const rect = e.currentTarget.getBoundingClientRect();
+            const wx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * MAP_CONFIG.WIDTH;
+            const wy = ((e.clientY - rect.top) / Math.max(1, rect.height)) * MAP_CONFIG.HEIGHT;
+            rendererRef.current?.panCameraToWorld(wx, wy);
+          }}
+          onMouseUp={() => {
+            minimapDraggingRef.current = false;
+          }}
+          onMouseLeave={() => {
+            minimapDraggingRef.current = false;
+          }}
+          className="w-32 h-32 sm:w-40 sm:h-40 block cursor-pointer"
+        />
       </div>
-      {/* Offscreen minimap ref fallback on mobile so MobaRenderer always receives a canvas */}
-      <canvas ref={minimapCanvasRef} className="lg:hidden hidden" width={144} height={144} />
 
       {/* VIRTUAL JOYSTICK (Bottom-Left Touch/Mobile) */}
       <div
@@ -963,7 +1102,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
           ===================================================================== */}
       <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 w-[calc(100%-1.5rem)] max-w-2xl pb-safe">
         <div className="bg-slate-950/92 backdrop-blur-md border border-slate-700 rounded-2xl p-2.5 sm:p-3 shadow-2xl grid grid-cols-5 gap-2 sm:gap-3">
-          {/* 3 Core Skills: Q, W, E */}
+          {/* 3 Core Skills: Q, W, E with Radial SVG Cooldown Sweep */}
           {(
             [
               { key: 'q' as const, label: 'Q', icon: <Flame className="w-5 h-5" /> },
@@ -973,6 +1112,8 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
           ).map((slot) => {
             const sk = hud.skills[slot.key];
             const cooling = sk.cd > 0;
+            const cdRatio = cooling ? Math.max(0, Math.min(1, sk.cd / Math.max(1, sk.maxCd))) : 0;
+            const circumference = 2 * Math.PI * 22;
             return (
               <button
                 key={slot.key}
@@ -982,22 +1123,38 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
                 onClick={() => handleCastSkill(slot.label as 'Q' | 'W' | 'E')}
                 data-ux-tip={`${sk.name} (${slot.label})`}
                 title={`${sk.name} — Phím tắt: ${slot.label}`}
-                className={`relative min-h-[64px] px-2 py-2 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition ${
+                className={`relative min-h-[68px] px-2 py-2 rounded-xl border-2 flex flex-col items-center justify-center gap-1 overflow-hidden transition ${
                   cooling
-                    ? 'bg-slate-900 border-slate-800 text-slate-400 opacity-75'
-                    : 'bg-slate-900 hover:bg-slate-800 border-cyan-400/60 text-cyan-200 shadow-md'
+                    ? 'bg-slate-900 border-slate-800 text-slate-400'
+                    : 'bg-gradient-to-b from-slate-800 to-slate-950 hover:from-cyan-950/80 border-cyan-400/75 text-cyan-200 shadow-lg shadow-cyan-500/15'
                 }`}
               >
                 <div className="flex items-center gap-1 font-mono text-sm font-black text-cyan-300">
                   {slot.icon}
                   <span>[{slot.label}]</span>
                 </div>
-                <span className="text-[13px] font-bold text-slate-100 truncate max-w-full">
+                <span className="text-[12px] font-bold text-slate-100 truncate max-w-full">
                   {sk.name.split(' ').slice(0, 2).join(' ')}
                 </span>
                 {cooling && (
-                  <div className="absolute inset-0 rounded-xl bg-slate-950/85 flex items-center justify-center font-mono text-lg font-black text-amber-300">
-                    {sk.cd}s
+                  <div className="absolute inset-0 rounded-xl bg-slate-950/82 flex items-center justify-center">
+                    <svg className="w-12 h-12 -rotate-90" viewBox="0 0 52 52">
+                      <circle cx="26" cy="26" r="22" fill="none" stroke="rgba(148,163,184,0.2)" strokeWidth="4" />
+                      <circle
+                        cx="26"
+                        cy="26"
+                        r="22"
+                        fill="none"
+                        stroke="#fbbf24"
+                        strokeWidth="4"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={circumference * (1 - cdRatio)}
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <span className="absolute font-mono text-base font-black text-amber-300">
+                      {sk.cd}s
+                    </span>
                   </div>
                 )}
               </button>
@@ -1012,42 +1169,66 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
             onClick={handleBasicAttack}
             data-ux-tip="Đánh thường (Bấm Space) · Giữ Space + Kéo để Pan"
             title="Đánh thường (Bấm Space). Giữ Space + Kéo chuột trái để Pan bản đồ"
-            className="min-h-[64px] px-2 py-2 rounded-xl border-2 border-amber-400 bg-gradient-to-br from-amber-500 to-orange-600 hover:brightness-110 text-slate-950 flex flex-col items-center justify-center gap-1 shadow-lg transition disabled:opacity-50"
+            className="min-h-[68px] px-2 py-2 rounded-xl border-2 border-amber-300 bg-gradient-to-br from-amber-400 via-amber-500 to-orange-600 hover:brightness-110 text-slate-950 flex flex-col items-center justify-center gap-1 shadow-lg shadow-amber-500/25 transition disabled:opacity-50"
           >
             <div className="flex items-center gap-1 font-mono text-sm font-black">
               <Sword className="w-5 h-5" />
               <span>[Space]</span>
             </div>
-            <span className="text-[13px] font-extrabold leading-none">Đánh Thường</span>
+            <span className="text-[12px] font-extrabold leading-none">Đánh Thường</span>
           </button>
 
-          {/* 1 Special Chemical Reaction: R */}
-          <button
-            type="button"
-            data-testid="moba-skill-r"
-            disabled={hud.skills.r.cd > 0 || hud.isDead}
-            onClick={() => handleCastSkill('R')}
-            data-ux-tip={`${hud.skills.r.name} (R)`}
-            title={`${hud.skills.r.name} — Phím tắt: R`}
-            className={`relative min-h-[64px] px-2 py-2 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition ${
-              hud.skills.r.cd > 0
-                ? 'bg-slate-900 border-slate-800 text-slate-400 opacity-75'
-                : 'bg-gradient-to-br from-violet-600 to-cyan-500 hover:brightness-110 border-cyan-300 text-white shadow-lg shadow-cyan-500/25'
-            }`}
-          >
-            <div className="flex items-center gap-1 font-mono text-sm font-black">
-              <Sparkles className="w-5 h-5" />
-              <span>[R]</span>
-            </div>
-            <span className="text-[13px] font-extrabold leading-none truncate max-w-full">
-              Phản Ứng
-            </span>
-            {hud.skills.r.cd > 0 && (
-              <div className="absolute inset-0 rounded-xl bg-slate-950/85 flex items-center justify-center font-mono text-lg font-black text-amber-300">
-                {hud.skills.r.cd}s
-              </div>
-            )}
-          </button>
+          {/* 1 Special Chemical Reaction Ultimate: R with Radial Sweep + Ready Glow */}
+          {(() => {
+            const ult = hud.skills.r;
+            const cooling = ult.cd > 0;
+            const cdRatio = cooling ? Math.max(0, Math.min(1, ult.cd / Math.max(1, ult.maxCd))) : 0;
+            const circumference = 2 * Math.PI * 22;
+            return (
+              <button
+                type="button"
+                data-testid="moba-skill-r"
+                disabled={cooling || hud.isDead}
+                onClick={() => handleCastSkill('R')}
+                data-ux-tip={`${ult.name} (R)`}
+                title={`${ult.name} — Phím tắt: R`}
+                className={`relative min-h-[68px] px-2 py-2 rounded-xl border-2 flex flex-col items-center justify-center gap-1 overflow-hidden transition ${
+                  cooling
+                    ? 'bg-slate-900 border-slate-800 text-slate-400'
+                    : 'bg-gradient-to-br from-fuchsia-600 via-violet-600 to-cyan-500 hover:brightness-110 border-amber-300 text-white shadow-xl shadow-fuchsia-500/35 ring-2 ring-amber-300/60'
+                }`}
+              >
+                <div className="flex items-center gap-1 font-mono text-sm font-black">
+                  <Sparkles className="w-5 h-5 text-amber-200" />
+                  <span>[R]</span>
+                </div>
+                <span className="text-[12px] font-extrabold leading-none truncate max-w-full">
+                  Phản Ứng
+                </span>
+                {cooling && (
+                  <div className="absolute inset-0 rounded-xl bg-slate-950/84 flex items-center justify-center">
+                    <svg className="w-12 h-12 -rotate-90" viewBox="0 0 52 52">
+                      <circle cx="26" cy="26" r="22" fill="none" stroke="rgba(148,163,184,0.2)" strokeWidth="4" />
+                      <circle
+                        cx="26"
+                        cy="26"
+                        r="22"
+                        fill="none"
+                        stroke="#c084fc"
+                        strokeWidth="4"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={circumference * (1 - cdRatio)}
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <span className="absolute font-mono text-base font-black text-fuchsia-200">
+                      {ult.cd}s
+                    </span>
+                  </div>
+                )}
+              </button>
+            );
+          })()}
         </div>
       </div>
 
@@ -1112,6 +1293,7 @@ export const MobaArenaTab: React.FC<MobaArenaTabProps> = ({
               type="button"
               onClick={() => {
                 sound.playUiClick();
+                clearActiveMatchSnapshot('moba');
                 setShowExitConfirm(false);
                 onMatchStateChange?.(false);
                 onExitToLobby();

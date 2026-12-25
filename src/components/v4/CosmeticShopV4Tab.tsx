@@ -13,6 +13,7 @@ import {
   Coins,
   Crown,
   Disc3,
+  Eye,
   Flame,
   Gift,
   Layers,
@@ -25,6 +26,7 @@ import {
   Sparkles,
   Square,
   Swords,
+  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -38,10 +40,7 @@ import {
   type ShopCatalogResponse,
 } from '../../services/rustApiClient';
 import type { CardRarity, CoreTcgCard } from '../../services/wasmBridge';
-import {
-  BoosterTearModal,
-  type BoosterRevealCard,
-} from '../../vfx/BoosterTearModal';
+import type { BoosterRevealCard } from '../../vfx/BoosterTearModal';
 import { TcgBoard3D, type BoosterElementTheme } from '../../vfx/ThreeSceneViews';
 import { VfxCard3D } from '../../vfx/VfxCard3D';
 import { triggerFx } from '../../vfx/particleShaderEngine';
@@ -60,6 +59,16 @@ import {
   type UiCustomizationItem,
 } from '../../vfx/themeRegistry';
 import { CustomizationBrowserPanel } from '../shop/CustomizationBrowserPanel';
+import { ModalPortal } from '../ui/ModalPortal';
+import {
+  PREBUILT_DECKS_18,
+  resolvePrebuiltDeck40Cards,
+  type PrebuiltDeckCatalogItem,
+} from '../../data/prebuiltDecksCatalog';
+import { PLAYABLE_CARDS } from '../../data/playableCardsData';
+import type { CardRarity as PlayableCardRarity, PlayableCardDef } from '../../domain/cardGameTypes';
+import type { GachaPackOpenSession } from '../../domain/gachaChoreography';
+import { THEMATIC_BOOSTER_BOXES } from '../shop/BoosterShopTab';
 
 export type ShopSectionKey =
   | 'packs'
@@ -74,6 +83,7 @@ export interface CosmeticShopV4TabProps {
   user?: PublicUser | null;
   onUserChange?: (user: PublicUser) => void;
   onRequireAuth?: () => void;
+  onStartPackOpenSession?: (session: GachaPackOpenSession) => void;
   initialSection?: ShopSectionKey;
 }
 
@@ -95,21 +105,6 @@ interface BoosterDisplayCard {
   gradient: string;
   rates: BoosterDropRates;
   badge_vi: string;
-}
-
-interface PrebuiltDeckOffer {
-  id: string;
-  name_vi: string;
-  archetype_vi: string;
-  cardCount: number;
-  difficulty_vi: string;
-  keySymbols: string[];
-  description_vi: string;
-  currency: 'ELC' | 'ATM';
-  price: number;
-  rarity: CardRarity;
-  gradient: string;
-  isFreeStarter?: boolean;
 }
 
 interface HeroSkinOffer {
@@ -241,140 +236,6 @@ const DEFAULT_MYTHIC_RATES: BoosterDropRates = {
   legendary_bps: 920,
   mythic_bps: 180,
 };
-
-const PREBUILT_ARCHETYPE_DECKS: readonly PrebuiltDeckOffer[] = [
-  {
-    id: 'deck_tan_thu_can_bang',
-    name_vi: 'Tân Thủ Cân Bằng',
-    archetype_vi: 'Cơ Bản · 40 Lá',
-    cardCount: 40,
-    difficulty_vi: 'Dễ chơi',
-    keySymbols: ['H', 'O', 'Na', 'Cl', 'Fe'],
-    description_vi: 'Bộ bài cân bằng công thủ với phản ứng trung hòa & kết tinh dễ kích hoạt.',
-    currency: 'ELC',
-    price: 0,
-    rarity: 'Common',
-    gradient: 'from-sky-900 via-slate-900 to-slate-950',
-    isFreeStarter: true,
-  },
-  {
-    id: 'deck_kim_loai_kiem',
-    name_vi: 'Kim Loại Kiềm Bùng Nổ',
-    archetype_vi: 'Nhóm IA · Sốc Sát Thương',
-    cardCount: 40,
-    difficulty_vi: 'Trung bình',
-    keySymbols: ['Li', 'Na', 'K', 'Rb', 'Cs'],
-    description_vi: 'Chuyên nổ phản ứng tỏa nhiệt mãnh liệt với H₂O và dứt điểm nhanh.',
-    currency: 'ELC',
-    price: 850,
-    rarity: 'Rare',
-    gradient: 'from-orange-950 via-red-950 to-slate-950',
-  },
-  {
-    id: 'deck_halogen_khong_che',
-    name_vi: 'Halogen Khống Chế',
-    archetype_vi: 'Nhóm VIIA · Kiểm Soát',
-    cardCount: 40,
-    difficulty_vi: 'Trung bình',
-    keySymbols: ['F', 'Cl', 'Br', 'I', 'Ag'],
-    description_vi: 'Độ âm điện cực đại, khóa bài đối thủ bằng bẫy khí Clo và kết tủa AgCl.',
-    currency: 'ELC',
-    price: 920,
-    rarity: 'Rare',
-    gradient: 'from-emerald-950 via-teal-950 to-slate-950',
-  },
-  {
-    id: 'deck_khi_hiem_bat_diet',
-    name_vi: 'Khí Hiếm Bất Diệt',
-    archetype_vi: 'Nhóm VIIIA · Phòng Thủ Phản Đòn',
-    cardCount: 40,
-    difficulty_vi: 'Dễ chơi',
-    keySymbols: ['He', 'Ne', 'Ar', 'Kr', 'Xe'],
-    description_vi: 'Lớp vỏ electron bão hòa miễn nhiễm ăn mòn, bảo toàn LP và phản công.',
-    currency: 'ELC',
-    price: 1050,
-    rarity: 'Epic',
-    gradient: 'from-violet-950 via-indigo-950 to-slate-950',
-  },
-  {
-    id: 'deck_kim_loai_chuyen_tiep',
-    name_vi: 'Kim Loại Chuyển Tiếp',
-    archetype_vi: 'Khối d · Đa Hóa Trị',
-    cardCount: 40,
-    difficulty_vi: 'Trung bình',
-    keySymbols: ['Fe', 'Cu', 'Zn', 'Ti', 'Au'],
-    description_vi: 'Chiến binh kim loại bền bỉ kết hợp giáp thụ động hóa & dung hợp hợp kim.',
-    currency: 'ELC',
-    price: 980,
-    rarity: 'Rare',
-    gradient: 'from-blue-950 via-slate-900 to-slate-950',
-  },
-  {
-    id: 'deck_axit_bazo_huy_diet',
-    name_vi: 'Axit–Bazơ Hủy Diệt',
-    archetype_vi: 'pH & Ăn Mòn · Phá Giáp',
-    cardCount: 40,
-    difficulty_vi: 'Khó',
-    keySymbols: ['HCl', 'H₂SO₄', 'NaOH', 'KOH', 'HNO₃'],
-    description_vi: 'Điều khiển thang pH chiến trường, bào mòn DEF và kích hoạt chuỗi trung hòa.',
-    currency: 'ELC',
-    price: 1180,
-    rarity: 'Epic',
-    gradient: 'from-lime-950 via-emerald-950 to-slate-950',
-  },
-  {
-    id: 'deck_huu_co_chuoi_combo',
-    name_vi: 'Hữu Cơ Chuỗi Combo',
-    archetype_vi: 'Carbon sp³/sp² · Triệu Hồi Liên Hoàn',
-    cardCount: 42,
-    difficulty_vi: 'Khó',
-    keySymbols: ['C', 'CH₄', 'C₆H₆', 'Pt', 'O₂'],
-    description_vi: 'Mạch cộng hóa trị nối chuỗi triệu hồi Extra Deck tốc độ cao.',
-    currency: 'ELC',
-    price: 1250,
-    rarity: 'Epic',
-    gradient: 'from-fuchsia-950 via-purple-950 to-slate-950',
-  },
-  {
-    id: 'deck_phong_xa_hat_nhan',
-    name_vi: 'Phóng Xạ Hạt Nhân',
-    archetype_vi: 'Actini · Sát Thương Chuẩn',
-    cardCount: 40,
-    difficulty_vi: 'Cao thủ',
-    keySymbols: ['U', 'Pu', 'Ra', 'Th', 'Po'],
-    description_vi: 'Tích lũy năng lượng phân hạch và giải phóng sát thương chuẩn xuyên khiên.',
-    currency: 'ATM',
-    price: 280,
-    rarity: 'Legendary',
-    gradient: 'from-rose-950 via-lime-950 to-slate-950',
-  },
-  {
-    id: 'deck_dien_hoa_cao_ap',
-    name_vi: 'Điện Hóa Cao Áp',
-    archetype_vi: 'Oxi Hóa – Khử · Hồ Quang',
-    cardCount: 40,
-    difficulty_vi: 'Trung bình',
-    keySymbols: ['Cu', 'Zn', 'Al', 'Ag', 'Li'],
-    description_vi: 'Chuyển dòng electron liên tục tạo lợi thế rút bài và cường hóa đòn đánh.',
-    currency: 'ELC',
-    price: 1120,
-    rarity: 'Epic',
-    gradient: 'from-cyan-950 via-sky-950 to-slate-950',
-  },
-  {
-    id: 'deck_hop_kim_tinh_the',
-    name_vi: 'Hợp Kim Tinh Thể',
-    archetype_vi: 'Phối Trí & Xúc Tác · Toàn Diện',
-    cardCount: 40,
-    difficulty_vi: 'Cao thủ',
-    keySymbols: ['Pt', 'Pd', 'Ti', 'W', 'Au'],
-    description_vi: 'Triệu hồi phức chất xúc tác Hoàng Kim tăng cường toàn bộ quái thú trên sân.',
-    currency: 'ATM',
-    price: 320,
-    rarity: 'Legendary',
-    gradient: 'from-amber-950 via-yellow-950 to-slate-950',
-  },
-];
 
 const HERO_SKIN_OFFERS: readonly HeroSkinOffer[] = [
   {
@@ -591,10 +452,61 @@ function mapCategoryToCosmeticSlot(category: CustomizationCategory): CosmeticSlo
   }
 }
 
+function mapV4RarityToPlayable(rarity: CardRarity): PlayableCardRarity {
+  switch (rarity) {
+    case 'MythicIsotope':
+      return 'SECRET_RARE';
+    case 'Legendary':
+      return 'ULTRA_RARE';
+    case 'Epic':
+      return 'SUPER_RARE';
+    case 'Rare':
+      return 'RARE';
+    default:
+      return 'COMMON';
+  }
+}
+
+function convertRevealToPlayableCard(card: BoosterRevealCard): PlayableCardDef {
+  const sym = (card.symbol_or_formula || '').trim().toLowerCase();
+  const matched =
+    PLAYABLE_CARDS.find((c) => c.id === card.id) ||
+    PLAYABLE_CARDS.find((c) => (c.chemicalFormula || '').toLowerCase() === sym) ||
+    PLAYABLE_CARDS.find((c) => c.name.toLowerCase().includes((card.name_vi || '').toLowerCase()));
+  if (matched) {
+    return {
+      ...matched,
+      rarity: mapV4RarityToPlayable(card.rarity),
+    };
+  }
+  return {
+    id: card.id,
+    name: card.name_vi || card.symbol_or_formula || card.id,
+    name_en: card.symbol_or_formula || card.id,
+    chemicalFormula: card.symbol_or_formula || card.id.toUpperCase(),
+    cardType:
+      card.kind === 'Trap'
+        ? 'TRAP'
+        : card.kind === 'Spell'
+          ? 'REACTION_SPELL'
+          : 'ELEMENT_MONSTER',
+    rarity: mapV4RarityToPlayable(card.rarity),
+    attribute: 'PYRO',
+    manaCost: Math.max(1, Math.min(8, card.electron_cost ?? 3)),
+    atk: card.atk ?? 1400,
+    def: card.hp ?? 1200,
+    level: Math.max(1, Math.min(8, card.electron_cost ?? 3)),
+    effectCode: 'CUSTOM_PACK_PULL',
+    effectText: 'Thẻ nguyên tố tinh luyện từ Gói Bài ELEMENTA.',
+    scientificLore: 'Thẻ bài chuẩn IUPAC mở từ Cửa Hàng Nguyên Tố ELEMENTA.',
+  };
+}
+
 export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
   user: controlledUser,
   onUserChange,
   onRequireAuth,
+  onStartPackOpenSession,
   initialSection = 'packs',
 }) => {
   const [user, setUser] = useState<PublicUser | null>(
@@ -614,15 +526,7 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
   );
   const [boardStageTheme, setBoardStageTheme] = useState<string>('quantum_grid');
   const [boardPulseKey, setBoardPulseKey] = useState<number>(0);
-
-  // 3D Booster Tear Modal state
-  const [tearOpen, setTearOpen] = useState(false);
-  const [tearPack, setTearPack] = useState<BoosterDisplayCard | null>(null);
-  const [tearCards, setTearCards] = useState<BoosterRevealCard[]>([]);
-  const [tearPity, setTearPity] = useState(0);
-  const [tearPityTriggered, setTearPityTriggered] = useState(false);
-  const [tearFakeout, setTearFakeout] = useState(false);
-  const [tearDustGained, setTearDustGained] = useState(0);
+  const [previewDeck, setPreviewDeck] = useState<PrebuiltDeckCatalogItem | null>(null);
 
   const [toast, setToast] = useState<ToastNotice | null>(null);
 
@@ -637,6 +541,26 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
   useEffect(() => {
     if (controlledUser !== undefined) setUser(controlledUser);
   }, [controlledUser]);
+
+  // Keep local mirror wallet synchronized with live authenticated MongoDB wallet (integer precision)
+  useEffect(() => {
+    if (!user) return;
+    setLocalWallet((prev) => {
+      const nextElc = Math.max(0, Math.trunc(Number(user.elc) || 0));
+      const nextAtm = Math.max(0, Math.trunc(Number(user.atm) || 0));
+      const mergedOwned = Array.from(new Set([...prev.ownedIds, ...(user.owned_items ?? [])]));
+      if (
+        prev.elc === nextElc &&
+        prev.atm === nextAtm &&
+        mergedOwned.length === prev.ownedIds.length
+      ) {
+        return prev;
+      }
+      const next = { ...prev, elc: nextElc, atm: nextAtm, ownedIds: mergedOwned };
+      saveLocalShopState(next);
+      return next;
+    });
+  }, [user]);
 
   useEffect(() => {
     const unsubUser = rustApiClient.subscribeUser((next) => setUser(next));
@@ -857,26 +781,47 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
         revealed.push(picked);
       }
 
-      const hasHighRarity = revealed.some(
-        (c) => c.rarity === 'Legendary' || c.rarity === 'MythicIsotope',
-      );
       updateLocalWallet((prev) => ({
         ...prev,
-        elc: pack.currency === 'ELC' ? prev.elc - totalCost : prev.elc,
-        atm: (pack.currency === 'ATM' ? prev.atm - totalCost : prev.atm) + dustGained,
+        elc: pack.currency === 'ELC' ? Math.max(0, Math.trunc(prev.elc - totalCost)) : prev.elc,
+        atm: Math.max(
+          0,
+          Math.trunc((pack.currency === 'ATM' ? prev.atm - totalCost : prev.atm) + dustGained),
+        ),
         pity: nextPity,
         ownedCardIds: Array.from(ownedCards),
       }));
 
-      setTearPack(pack);
-      setTearCards(revealed.slice(0, 10));
-      setTearPity(nextPity);
-      setTearPityTriggered(pityHit);
-      setTearFakeout(hasHighRarity);
-      setTearDustGained(dustGained);
-      setTearOpen(true);
+      const fallbackSubPack = THEMATIC_BOOSTER_BOXES[0].subPacks[0];
+      const dupIndices: number[] = [];
+      const dupAtm: Record<number, number> = {};
+      const playableCards = revealed.map((c, idx) => {
+        if (c.isDuplicate) {
+          dupIndices.push(idx);
+          dupAtm[idx] = Math.max(1, Math.trunc(c.dustYield ?? 2));
+        }
+        return convertRevealToPlayableCard(c);
+      });
+
+      if (onStartPackOpenSession) {
+        onStartPackOpenSession({
+          sessionId: Date.now(),
+          packId: pack.displayId,
+          packName: pack.name_vi,
+          subPack: fallbackSubPack,
+          pullCount: count === 10 ? 10 : 1,
+          costElc: Math.max(0, Math.trunc(totalCost)),
+          cards: playableCards,
+          duplicateIndices: dupIndices,
+          duplicateAtmByIndex: dupAtm,
+          totalAtmGained: Math.max(0, Math.trunc(dustGained)),
+          isFreePull: false,
+        });
+      } else {
+        pushToast('success', `Đã mở ${revealed.length} lá từ ${pack.name_vi}!`);
+      }
     },
-    [cardLookup, localWallet, pushToast, updateLocalWallet],
+    [cardLookup, localWallet, onStartPackOpenSession, pushToast, updateLocalWallet],
   );
 
   const handleOpenPack = async (pack: BoosterDisplayCard, count: 1 | 10 = 1) => {
@@ -893,9 +838,7 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
     try {
       const res = await rustApiClient.openBoosterPack(pack.backendPackId, count);
       const revealCards: BoosterRevealCard[] = [];
-      let serverFakeout = Boolean(res.fakeOutUpgrade);
       for (const p of res.packs) {
-        if (p.fakeOutUpgrade) serverFakeout = true;
         p.cards.forEach((cid, idx) => {
           const meta = cardLookup[cid];
           const rarity = p.rarities[idx] ?? meta?.rarity ?? 'Common';
@@ -915,18 +858,41 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
         });
       }
 
-      const hasLeg = revealCards.some(
-        (c) => c.rarity === 'Legendary' || c.rarity === 'MythicIsotope',
-      );
       setUser(res.user);
       onUserChange?.(res.user);
-      setTearPack(pack);
-      setTearCards(revealCards.slice(0, 10));
-      setTearPity(res.pack_pity_counters?.[pack.backendPackId] ?? res.pity_counter);
-      setTearPityTriggered(res.packs.some((p) => p.pity_triggered));
-      setTearFakeout(serverFakeout || hasLeg);
-      setTearDustGained(res.duplicate_shards_gained ?? res.duplicate_dust_gained);
-      setTearOpen(true);
+
+      const fallbackSubPack = THEMATIC_BOOSTER_BOXES[0].subPacks[0];
+      const dupIndices: number[] = [];
+      const dupAtm: Record<number, number> = {};
+      const playableCards = revealCards.map((c, idx) => {
+        if (c.isDuplicate) {
+          dupIndices.push(idx);
+          dupAtm[idx] = Math.max(1, Math.trunc(c.dustYield ?? 2));
+        }
+        return convertRevealToPlayableCard(c);
+      });
+      const totalCost = count === 10 ? Math.trunc(pack.price * 9) : Math.trunc(pack.price * count);
+
+      if (onStartPackOpenSession) {
+        onStartPackOpenSession({
+          sessionId: Date.now(),
+          packId: pack.displayId,
+          packName: pack.name_vi,
+          subPack: fallbackSubPack,
+          pullCount: count,
+          costElc: totalCost,
+          cards: playableCards,
+          duplicateIndices: dupIndices,
+          duplicateAtmByIndex: dupAtm,
+          totalAtmGained: Math.max(
+            0,
+            Math.trunc(res.duplicate_shards_gained ?? res.duplicate_dust_gained ?? 0),
+          ),
+          isFreePull: false,
+        });
+      } else {
+        pushToast('success', `Đã mở ${revealCards.length} lá từ ${pack.name_vi}!`);
+      }
     } catch (err) {
       if (err instanceof RustApiError && err.isOffline) {
         rollLocalPackFallback(pack, count);
@@ -940,8 +906,9 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
     }
   };
 
-  // Generic purchase helper: attempts Rust backend first if logged in & in server catalog,
-  // falls back smoothly to local persisted wallet for expanded catalog or offline mode.
+  // Single Source of Truth integer purchase handler:
+  // ALWAYS sends authenticated purchases to MongoDB/Rust atomic endpoint first (including all 18 decks & skins!),
+  // strictly using integer arithmetic (`Math.trunc`) with zero formatted-string parsing bugs.
   const handlePurchaseGeneric = async (opts: {
     id: string;
     serverItemId?: string;
@@ -953,16 +920,29 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
     setBusyId(`buy:${opts.id}`);
     adaptiveAudio.playSfx('ui_click');
 
+    const intPrice = Math.max(0, Math.trunc(Number(opts.price) || 0));
+    const intBonusAtm = Math.max(0, Math.trunc(Number(opts.bonusDust) || 0));
+    const serverKey = opts.serverItemId ?? opts.id;
+
     const tryLocalBuy = () => {
-      const bal = opts.currency === 'ATM' ? localWallet.atm : localWallet.elc;
-      if (bal < opts.price) {
-        pushToast('error', `Không đủ ${opts.currency}! Cần ${fmtNum(opts.price)} ${opts.currency}.`);
+      const authoritativeBal =
+        opts.currency === 'ATM'
+          ? Math.max(0, Math.trunc(Number(user ? user.atm : localWallet.atm) || 0))
+          : Math.max(0, Math.trunc(Number(user ? user.elc : localWallet.elc) || 0));
+      if (authoritativeBal < intPrice) {
+        pushToast(
+          'error',
+          `Không đủ ${opts.currency}! Hiện có ${fmtNum(authoritativeBal)}, cần ${fmtNum(intPrice)} ${opts.currency}.`,
+        );
         return;
       }
       updateLocalWallet((prev) => ({
         ...prev,
-        elc: opts.currency === 'ELC' ? prev.elc - opts.price : prev.elc,
-        atm: (opts.currency === 'ATM' ? prev.atm - opts.price : prev.atm) + (opts.bonusDust ?? 0),
+        elc: opts.currency === 'ELC' ? Math.max(0, authoritativeBal - intPrice) : prev.elc,
+        atm:
+          opts.currency === 'ATM'
+            ? Math.max(0, authoritativeBal - intPrice) + intBonusAtm
+            : prev.atm + intBonusAtm,
         ownedIds: Array.from(
           new Set([...prev.ownedIds, opts.id, ...(opts.serverItemId ? [opts.serverItemId] : [])]),
         ),
@@ -971,15 +951,23 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
       pushToast('success', `Đã mở khóa: ${opts.name_vi}!`);
     };
 
-    const serverKey = opts.serverItemId ?? opts.id;
-    if (rustApiClient.getToken() && shopItemById[serverKey]) {
+    if (rustApiClient.getToken()) {
       try {
-        const res = await rustApiClient.buyShopItem(serverKey, 1);
+        const res = await rustApiClient.buyShopItem(serverKey, 1, undefined, {
+          price: intPrice,
+          currency: opts.currency,
+          name_vi: opts.name_vi,
+          bonus_atm: intBonusAtm > 0 ? intBonusAtm : undefined,
+        });
         setUser(res.user);
         onUserChange?.(res.user);
         updateLocalWallet((prev) => ({
           ...prev,
-          ownedIds: Array.from(new Set([...prev.ownedIds, opts.id, serverKey])),
+          elc: Math.max(0, Math.trunc(res.user.elc)),
+          atm: Math.max(0, Math.trunc(res.user.atm)),
+          ownedIds: Array.from(
+            new Set([...prev.ownedIds, opts.id, serverKey, ...(res.user.owned_items ?? [])]),
+          ),
         }));
         adaptiveAudio.playSfx('coin_drop');
         pushToast('success', `Đã mua thành công: ${opts.name_vi}!`);
@@ -1058,7 +1046,7 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
 
   const sections: Array<{ key: ShopSectionKey; label: string; badge?: string; icon: React.ReactNode }> = [
     { key: 'packs', label: 'Gói Bài', badge: '3D', icon: <Package className="h-4 w-4 shrink-0" /> },
-    { key: 'decks', label: 'Bộ Bài Dựng Sẵn', badge: '10', icon: <BookOpen className="h-4 w-4 shrink-0" /> },
+    { key: 'decks', label: 'Bộ Bài Dựng Sẵn', badge: `${PREBUILT_DECKS_18.length}`, icon: <BookOpen className="h-4 w-4 shrink-0" /> },
     { key: 'skins', label: 'Skin Tướng & Lá Bài', icon: <Swords className="h-4 w-4 shrink-0" /> },
     {
       key: 'customizations',
@@ -1075,16 +1063,16 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
 
   return (
     <section className="w-full max-w-7xl mx-auto px-3 sm:px-5 py-4 space-y-4 overflow-x-hidden">
-      {/* Toast Notification */}
+      {/* Toast Notification (Top-Right, Highest Z-Index, Never Covered) */}
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-sm z-50 flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-bold shadow-2xl backdrop-blur-md ${
+          className={`fixed top-20 right-4 left-4 sm:left-auto sm:max-w-sm z-[90] flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-sm font-bold shadow-2xl backdrop-blur-md ${
             toast.kind === 'error'
-              ? 'border-rose-400/50 bg-rose-950/95 text-rose-100'
+              ? 'border-rose-400/60 bg-rose-950/95 text-rose-100'
               : toast.kind === 'success'
-                ? 'border-emerald-400/50 bg-emerald-950/95 text-emerald-100'
-                : 'border-cyan-400/50 bg-slate-900/95 text-cyan-100'
+                ? 'border-emerald-400/60 bg-emerald-950/95 text-emerald-100'
+                : 'border-cyan-400/60 bg-slate-900/95 text-cyan-100'
           }`}
         >
           {toast.kind === 'error' ? (
@@ -1115,7 +1103,7 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
               )}
             </div>
             <p className="text-xs text-slate-400">
-              Gói Bài 3D · 10 Bộ Bài Dựng Sẵn · Skin & FX · {UI_CUSTOMIZATION_COUNT} Mục Tùy Chỉnh Giao Diện
+              Gói Bài Toàn Màn Hình · {PREBUILT_DECKS_18.length} Bộ Bài Dựng Sẵn · Skin &amp; FX · {UI_CUSTOMIZATION_COUNT} Mục Tùy Chỉnh Giao Diện
             </p>
           </div>
         </div>
@@ -1287,34 +1275,37 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
       )}
 
       {/* ==================================================================== */}
-      {/* SECTION 2: BỘ BÀI DỰNG SẴN (10 ARCHETYPE DECKS)                      */}
+      {/* SECTION 2: BỘ BÀI DỰNG SẴN (18 ARCHETYPE DECKS + 40-CARD PREVIEW)    */}
       {/* ==================================================================== */}
       {activeSection === 'decks' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          {PREBUILT_ARCHETYPE_DECKS.map((deck) => {
-            const owned = deck.isFreeStarter || ownedSet.has(deck.id);
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {PREBUILT_DECKS_18.map((deck) => {
+            const owned = Boolean(deck.isFreeStarter) || ownedSet.has(deck.id);
             const rStyle = RARITY_STYLES[deck.rarity];
             return (
               <div
                 key={deck.id}
-                className={`flex flex-col justify-between rounded-2xl border ${rStyle.border} bg-gradient-to-br ${deck.gradient} p-4`}
+                className={`flex flex-col justify-between rounded-2xl border ${rStyle.border} bg-gradient-to-br ${deck.gradient} p-4 shadow-lg`}
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${rStyle.badge}`}>
+                    <span className={`rounded-full px-2.5 py-0.5 text-xs font-black ${rStyle.badge}`}>
                       {deck.archetype_vi}
                     </span>
-                    <span className="rounded bg-slate-950/75 px-2 py-0.5 text-[10px] font-bold text-slate-300">
+                    <span className="rounded bg-slate-950/80 px-2 py-0.5 text-xs font-bold text-slate-300">
                       {deck.cardCount} lá · {deck.difficulty_vi}
                     </span>
                   </div>
                   <h3 className="text-base font-extrabold text-white">{deck.name_vi}</h3>
-                  <p className="text-xs text-slate-300 leading-relaxed">{deck.description_vi}</p>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
+                  <div className="rounded-lg border border-cyan-400/25 bg-slate-950/65 px-2.5 py-1.5 font-mono text-xs text-cyan-200">
+                    {deck.signatureEquation}
+                  </div>
+                  <p className="text-sm text-slate-300 leading-relaxed">{deck.description_vi}</p>
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
                     {deck.keySymbols.map((sym) => (
                       <span
                         key={sym}
-                        className="rounded-md border border-cyan-400/35 bg-slate-950/75 px-2 py-0.5 font-mono text-[11px] font-black text-cyan-200"
+                        className="rounded-md border border-cyan-400/35 bg-slate-950/75 px-2 py-0.5 font-mono text-xs font-black text-cyan-200"
                       >
                         {sym}
                       </span>
@@ -1322,32 +1313,46 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
                   </div>
                 </div>
 
-                <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-black text-amber-300">
-                    {owned ? 'Đã Sở Hữu' : `${fmtNum(deck.price)} ${deck.currency}`}
-                  </span>
-                  {owned ? (
-                    <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 px-3 py-1.5 text-xs font-black text-emerald-300">
-                      <Check className="h-3.5 w-3.5" />
-                      Sẵn Sàng Dùng
+                <div className="mt-4 pt-3 border-t border-white/10 space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      adaptiveAudio.playSfx('ui_click');
+                      setPreviewDeck(deck);
+                    }}
+                    className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-cyan-400/40 bg-slate-950/70 hover:bg-cyan-500/15 px-3 py-1.5 text-xs font-bold text-cyan-200 transition"
+                  >
+                    <Eye className="h-4 w-4" />
+                    <span>Xem 40 lá &amp; Combo chủ đạo</span>
+                  </button>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-black text-amber-300">
+                      {owned ? 'Đã Sở Hữu' : `${fmtNum(deck.price)} ${deck.currency}`}
                     </span>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busyId === `buy:${deck.id}`}
-                      onClick={() =>
-                        void handlePurchaseGeneric({
-                          id: deck.id,
-                          name_vi: `Bộ Bài ${deck.name_vi}`,
-                          currency: deck.currency,
-                          price: deck.price,
-                        })
-                      }
-                      className="rounded-xl bg-amber-400 px-3.5 py-1.5 text-xs font-black text-slate-950 hover:brightness-110 transition"
-                    >
-                      Mở Khóa Bộ Bài
-                    </button>
-                  )}
+                    {owned ? (
+                      <span className="inline-flex items-center gap-1 rounded-xl bg-emerald-500/20 border border-emerald-400/45 px-3 py-2 text-xs font-black text-emerald-300">
+                        <Check className="h-4 w-4" />
+                        Sẵn Sàng Dùng
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busyId === `buy:${deck.id}`}
+                        onClick={() =>
+                          void handlePurchaseGeneric({
+                            id: deck.id,
+                            name_vi: `Bộ Bài ${deck.name_vi}`,
+                            currency: deck.currency,
+                            price: deck.price,
+                          })
+                        }
+                        className="min-h-[40px] rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-black text-slate-950 hover:brightness-110 disabled:opacity-60 transition"
+                      >
+                        {busyId === `buy:${deck.id}` ? 'Đang mua...' : 'Mở Khóa Bộ Bài'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -1747,26 +1752,115 @@ export const CosmeticShopV4Tab: React.FC<CosmeticShopV4TabProps> = ({
         </div>
       )}
 
-      {/* Interactive 3D Booster Pack Opening Modal */}
-      <BoosterTearModal
-        isOpen={tearOpen}
-        onClose={() => {
-          setTearOpen(false);
-          adaptiveAudio.setContext('shop');
-        }}
-        packName={tearPack?.name_vi}
-        packId={tearPack?.backendPackId}
-        elementTheme={tearPack?.elementTheme}
-        cards={tearCards}
-        pityCounter={tearPity}
-        pityThreshold={10}
-        pityTriggered={tearPityTriggered}
-        fakeOutUpgrade={tearFakeout}
-        duplicateDustGained={tearDustGained}
-        onOpenAnother={tearPack ? () => void handleOpenPack(tearPack, 1) : undefined}
-        canOpenAnother={busyId === null}
-        isLoading={busyId !== null}
-      />
+      {/* 40-Card Prebuilt Deck Preview Modal */}
+      {previewDeck && (
+        <ModalPortal
+          isOpen={true}
+          onClose={() => setPreviewDeck(null)}
+          ariaLabel="Xem 40 lá bộ bài mẫu"
+          maxWidthClass="max-w-3xl"
+        >
+          {(() => {
+            const cards40 = resolvePrebuiltDeck40Cards(previewDeck);
+            const grouped = new Map<string, { card: (typeof cards40)[number]; count: number }>();
+            for (const c of cards40) {
+              const ex = grouped.get(c.id);
+              if (ex) ex.count += 1;
+              else grouped.set(c.id, { card: c, count: 1 });
+            }
+            const owned = Boolean(previewDeck.isFreeStarter) || ownedSet.has(previewDeck.id);
+            return (
+              <div className="rounded-2xl border border-slate-700 bg-slate-900 text-slate-100 p-5 sm:p-6 space-y-4 max-h-[86vh] flex flex-col">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-black uppercase tracking-wider text-cyan-300">
+                      {previewDeck.archetype_vi} · {cards40.length} lá chuẩn
+                    </span>
+                    <h2 className="text-xl sm:text-2xl font-black text-white mt-0.5">
+                      {previewDeck.name_vi}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewDeck(null)}
+                    className="min-w-[40px] min-h-[40px] rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 text-slate-300 flex items-center justify-center"
+                    aria-label="Đóng xem bộ bài"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-cyan-500/35 bg-slate-950/90 p-3.5 space-y-1.5">
+                  <div className="font-mono text-sm font-black text-amber-300">
+                    {previewDeck.signatureEquation}
+                  </div>
+                  <p className="text-sm text-slate-300 leading-relaxed">
+                    <strong className="text-cyan-300">Combo chủ đạo:</strong> {previewDeck.comboGuide_vi}
+                  </p>
+                </div>
+
+                <div className="flex-1 overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {Array.from(grouped.values()).map(({ card, count }) => (
+                    <div
+                      key={card.id}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/80 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-black text-cyan-300 bg-cyan-500/15 border border-cyan-400/35 rounded px-1.5 py-0.5">
+                            {card.chemicalFormula || card.id}
+                          </span>
+                          <span className="text-sm font-bold text-white truncate">{card.name}</span>
+                        </div>
+                        <div className="text-xs text-slate-400 mt-0.5">
+                          {card.cardType}
+                          {card.atk != null ? ` · ATK ${card.atk} / DEF ${card.def ?? 0}` : ''}
+                        </div>
+                      </div>
+                      <span className="font-mono text-sm font-black text-amber-300 shrink-0">
+                        x{count}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3">
+                  <span className="font-mono text-base font-black text-amber-300">
+                    {owned ? 'Đã Sở Hữu' : `${fmtNum(previewDeck.price)} ${previewDeck.currency}`}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewDeck(null)}
+                      className="min-h-[44px] px-4 rounded-xl border border-slate-700 bg-slate-800 hover:bg-slate-700 text-sm font-bold text-slate-200"
+                    >
+                      Đóng
+                    </button>
+                    {!owned && (
+                      <button
+                        type="button"
+                        disabled={busyId === `buy:${previewDeck.id}`}
+                        onClick={() => {
+                          const target = previewDeck;
+                          void handlePurchaseGeneric({
+                            id: target.id,
+                            name_vi: `Bộ Bài ${target.name_vi}`,
+                            currency: target.currency,
+                            price: target.price,
+                          });
+                        }}
+                        className="min-h-[44px] px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-sm font-black transition"
+                      >
+                        Mở Khóa Ngay ({fmtNum(previewDeck.price)} {previewDeck.currency})
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </ModalPortal>
+      )}
     </section>
   );
 };

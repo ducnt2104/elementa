@@ -31,6 +31,7 @@ export interface GachaRevealCardProps {
   isGathering: boolean;
   isRevealed: boolean;
   isCharging: boolean; // 0.2s pre-flip freeze + shake for Epic/Legendary
+  isNew?: boolean;
   duplicateAtmYield?: number;
   onRequestFlip: (centerX: number, centerY: number) => void;
   onInspectRevealed: (card: PlayableCardDef) => void;
@@ -82,6 +83,7 @@ export const GachaRevealCard: React.FC<GachaRevealCardProps> = ({
   isGathering,
   isRevealed,
   isCharging,
+  isNew = false,
   duplicateAtmYield = 0,
   onRequestFlip,
   onInspectRevealed,
@@ -325,6 +327,13 @@ export const GachaRevealCard: React.FC<GachaRevealCardProps> = ({
             {card.chemicalFormula && (
               <span className="absolute top-1 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/90 border border-cyan-400/40 font-mono text-[10px] sm:text-xs font-black text-cyan-200">
                 {card.chemicalFormula}
+              </span>
+            )}
+
+            {/* First-Time Pull NEW! Badge */}
+            {isNew && duplicateAtmYield === 0 && (
+              <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-gradient-to-r from-amber-300 to-yellow-400 text-slate-950 font-mono text-[9px] sm:text-[10px] font-black shadow">
+                NEW!
               </span>
             )}
 

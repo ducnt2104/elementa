@@ -29,6 +29,7 @@ export interface GachaPackOpenSession {
   pullCount: 1 | 10;
   costElc: number;
   cards: PlayableCardDef[];
+  newCardIndices?: number[];
   duplicateIndices: number[];
   duplicateAtmByIndex: Record<number, number>;
   totalAtmGained: number;

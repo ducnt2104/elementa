@@ -566,6 +566,16 @@ impl StorageBackend for MongoStore {
             .map_err(|e| AppError::Internal(format!("MongoDB get_user_by_email failed: {e}")))
     }
 
+    async fn delete_user_by_email(&self, email: &str) -> AppResult<bool> {
+        let normalized = email.trim().to_lowercase();
+        let res = self
+            .users()
+            .delete_many(doc! { "email": normalized })
+            .await
+            .map_err(|e| AppError::Internal(format!("MongoDB delete_user_by_email failed: {e}")))?;
+        Ok(res.deleted_count > 0)
+    }
+
     async fn update_user(&self, user: &UserRecord) -> AppResult<()> {
         let mut updated = user.clone();
         updated.email = updated.email.trim().to_lowercase();

@@ -3,6 +3,7 @@
 
 import { PlayerProfile, SrsItem, CreativeSkillSubmission, DuelDeckConfig } from '../domain/types';
 import { DEFAULT_PLAYER_DECK_IDS, DEFAULT_EXTRA_DECK_IDS, PLAYABLE_CARDS } from '../data/playableCardsData';
+import { migrateCollectionToCanonical, deduplicateDeckIds } from '../domain/cardDeduplication';
 
 const STORAGE_KEY_PROFILE = 'elementa_profile_v1';
 const STORAGE_KEY_SKILLS = 'elementa_custom_skills_v1';
@@ -264,8 +265,19 @@ export class GameStorage {
           merged.knowledgeTokens = Math.max(1000, merged.knowledgeTokens || 1000);
           merged.starterPackClaimed = true;
         } else {
-          merged.cardCollection = { ...parsed.cardCollection };
+          const migrated = migrateCollectionToCanonical(parsed.cardCollection);
+          merged.cardCollection = migrated.collection;
+          if (migrated.excessAtm > 0) {
+            merged.elementalShards = (merged.elementalShards || 0) + migrated.excessAtm;
+          }
         }
+      }
+      if (merged.activeDuelDeck) {
+        merged.activeDuelDeck = {
+          ...merged.activeDuelDeck,
+          mainDeck: deduplicateDeckIds(merged.activeDuelDeck.mainDeck || []),
+          extraDeck: deduplicateDeckIds(merged.activeDuelDeck.extraDeck || []),
+        };
       }
 
       // Guarantee strictly 1,000 starter Knowledge Tokens for new / default profiles

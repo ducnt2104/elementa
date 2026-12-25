@@ -47,6 +47,12 @@ import {
 
 import { DuelDeckConfig, PlayerProfile } from './domain/types';
 import { MobaMatchDebrief } from './game/types';
+import type { MobaEngineSnapshot } from './game/engine/mobaEngine';
+import type { SimplifiedTcgState } from './domain/simplifiedTcgEngine';
+import {
+  clearActiveMatchSnapshot,
+  loadActiveMatchSnapshot,
+} from './domain/matchPersistence';
 import { GameStorage, UserSettings } from './storage/localStore';
 import { sound } from './audio/soundEngine';
 import { rustApiClient, type PublicUser } from './services/rustApiClient';
@@ -174,11 +180,28 @@ export const App: React.FC = () => {
   });
 
   // Active Match & Dedicated Full-Screen Pack Opening Route (/rewards/open)
+  // Restores seamlessly from Anti-F5 snapshot if user reloaded mid-match!
   const [activeMatch, setActiveMatch] = useState<
-    | { game: 'TCG'; subMode: TcgSubMode; towerFloor: number; matchKey: number }
-    | { game: 'MOBA'; subMode: MobaSubMode; heroId: string; matchKey: number }
+    | {
+        game: 'TCG';
+        subMode: TcgSubMode;
+        towerFloor: number;
+        matchKey: number;
+        matchId?: string;
+        initialMatchState?: SimplifiedTcgState;
+        initialTurnSeconds?: number;
+      }
+    | {
+        game: 'MOBA';
+        subMode: MobaSubMode;
+        heroId: string;
+        matchKey: number;
+        matchId?: string;
+        initialEngineSnapshot?: MobaEngineSnapshot;
+      }
     | null
   >(null);
+  const [reconnectingMatchLabel, setReconnectingMatchLabel] = useState<string | null>(null);
   const [packOpenSession, setPackOpenSession] = useState<GachaPackOpenSession | null>(null);
   const [rewardsInitialSubTab, setRewardsInitialSubTab] = useState<'MISSIONS' | 'SHOP' | 'EVENTS'>('MISSIONS');
 
@@ -262,6 +285,56 @@ export const App: React.FC = () => {
       window.history.pushState({}, '', '/rewards');
     }
   }, []);
+
+  // Anti-F5 / Reload Auto-Reconnect on mount (< 450ms seamless restore)
+  useEffect(() => {
+    const snap = loadActiveMatchSnapshot();
+    if (!snap) return;
+
+    const label =
+      snap.game === 'TCG'
+        ? 'Đang kết nối lại trận đấu bài TCG Hóa Học...'
+        : 'Đang kết nối lại trận Đấu Trường MOBA...';
+    setReconnectingMatchLabel(label);
+
+    if (snap.game === 'TCG') {
+      setActiveMatch({
+        game: 'TCG',
+        subMode: snap.payload.mode,
+        towerFloor: snap.payload.towerFloor,
+        matchKey: snap.savedAt,
+        matchId: snap.payload.matchId,
+        initialMatchState: snap.payload.matchState as SimplifiedTcgState,
+        initialTurnSeconds: snap.payload.turnSeconds,
+      });
+    } else {
+      setSelectedHeroId(snap.payload.heroId);
+      setActiveMatch({
+        game: 'MOBA',
+        subMode: snap.payload.subMode,
+        heroId: snap.payload.heroId,
+        matchKey: snap.savedAt,
+        matchId: snap.payload.matchId,
+        initialEngineSnapshot: snap.payload.engineSnapshot as MobaEngineSnapshot,
+      });
+    }
+
+    const hideId = window.setTimeout(() => {
+      setReconnectingMatchLabel(null);
+    }, 420);
+    return () => window.clearTimeout(hideId);
+  }, []);
+
+  // Gentle beforeunload guard while in an active match (prevents accidental tab close)
+  useEffect(() => {
+    if (!activeMatch) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = 'Trận đấu đang diễn ra. Nếu tải lại trang (F5), trạng thái trận sẽ tự động khôi phục.';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [activeMatch]);
 
   // Normalize initial URL (e.g. `/` or legacy paths -> `/play`, `/deck`, `/rewards`, `/codex`, `/admin`)
   useEffect(() => {
@@ -513,6 +586,7 @@ export const App: React.FC = () => {
   }, []);
 
   const handleLaunchMatch = useCallback((req: LobbyLaunchRequest) => {
+    clearActiveMatchSnapshot();
     setMobaDebrief(null);
     setMobaRewards(null);
     if (req.game === 'TCG') {
@@ -521,6 +595,7 @@ export const App: React.FC = () => {
         subMode: req.tcgSubMode ?? 'NORMAL',
         towerFloor: req.towerFloor ?? 1,
         matchKey: Date.now(),
+        matchId: `tcg_${Date.now()}`,
       });
     } else {
       const heroId = req.heroId ?? selectedHeroId;
@@ -530,6 +605,7 @@ export const App: React.FC = () => {
         subMode: req.mobaSubMode ?? 'QUICK_3MIN',
         heroId,
         matchKey: Date.now(),
+        matchId: `moba_${Date.now()}`,
       });
     }
   }, [selectedHeroId]);
@@ -1009,17 +1085,28 @@ export const App: React.FC = () => {
             mode={activeMatch.subMode}
             towerFloor={activeMatch.towerFloor}
             playerName={rustUser?.display_name || profile.name}
+            matchId={activeMatch.matchId}
+            initialMatchState={activeMatch.initialMatchState}
+            initialTurnSeconds={activeMatch.initialTurnSeconds}
             onMatchFinished={handleTcgMatchFinished}
-            onReturnToLobby={() => navigateToTab('PLAY')}
+            onReturnToLobby={() => {
+              clearActiveMatchSnapshot('tcg');
+              navigateToTab('PLAY');
+            }}
           />
         ) : activeMatch?.game === 'MOBA' ? (
           <MobaArenaTab
             key={`moba-${activeMatch.matchKey}`}
             mobaSubMode={activeMatch.subMode}
             initialHeroId={activeMatch.heroId}
+            matchId={activeMatch.matchId}
+            initialEngineSnapshot={activeMatch.initialEngineSnapshot}
             settings={settings}
             onMatchFinished={handleMobaMatchFinished}
-            onExitToLobby={() => navigateToTab('PLAY')}
+            onExitToLobby={() => {
+              clearActiveMatchSnapshot('moba');
+              navigateToTab('PLAY');
+            }}
             isActiveView={true}
           />
         ) : activeTab === 'PLAY' ? (
@@ -1122,6 +1209,17 @@ export const App: React.FC = () => {
         onOpenControlsEditor={() => setShowShortcutsModal(true)}
         onNavigateCodex={() => navigateToTab('CODEX')}
       />
+
+      {/* Anti-F5 Auto-Reconnect Overlay (< 450ms) */}
+      {reconnectingMatchLabel && (
+        <div className="fixed inset-0 z-[120] bg-slate-950/90 backdrop-blur-md flex flex-col items-center justify-center gap-3 p-6 text-center">
+          <div className="w-12 h-12 rounded-2xl border-2 border-cyan-400 bg-cyan-500/20 flex items-center justify-center animate-spin">
+            <span className="w-4 h-4 rounded-full bg-cyan-300" />
+          </div>
+          <div className="text-lg font-black text-cyan-200">{reconnectingMatchLabel}</div>
+          <div className="text-sm text-slate-400">Đang đồng bộ nguyên trạng chiến trường...</div>
+        </div>
+      )}
 
       {/* Always-Accessible Quick Controls Dock + Instant Shortcut Visual Feedback Pill */}
       <QuickControlsDock

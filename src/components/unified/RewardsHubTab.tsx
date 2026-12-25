@@ -203,6 +203,7 @@ export const RewardsHubTab: React.FC<RewardsHubTabProps> = ({
                 user={rustUser}
                 onUserChange={onUserChange}
                 onRequireAuth={onRequireAuth}
+                onStartPackOpenSession={onStartPackOpenSession}
               />
             </Suspense>
           )}

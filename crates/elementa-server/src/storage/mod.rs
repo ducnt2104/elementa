@@ -235,6 +235,7 @@ pub trait StorageBackend: Send + Sync {
     async fn create_user(&self, user: &UserRecord) -> AppResult<()>;
     async fn get_user_by_id(&self, user_id: &str) -> AppResult<Option<UserRecord>>;
     async fn get_user_by_email(&self, email: &str) -> AppResult<Option<UserRecord>>;
+    async fn delete_user_by_email(&self, email: &str) -> AppResult<bool>;
     async fn update_user(&self, user: &UserRecord) -> AppResult<()>;
     async fn list_users(&self, filter: &UserListFilter) -> AppResult<(Vec<UserRecord>, u64)>;
     async fn top_leaderboard(&self, page: u64, limit: u64) -> AppResult<(Vec<UserRecord>, u64)>;

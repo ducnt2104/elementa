@@ -10,10 +10,13 @@ import {
 } from '../../domain/shortcutsManager';
 import { PlayerProfile, DuelDeckConfig } from '../../domain/types';
 import { PLAYABLE_CARDS, getPlayableCardById, getAllPlayableCards } from '../../data/playableCardsData';
+import { getCanonicalPlayableCards } from '../../domain/cardDeduplication';
+import { PREBUILT_DECKS_18, resolvePrebuiltDeck40Cards } from '../../data/prebuiltDecksCatalog';
 import { PlayableCardDef, CardType, ChemicalAttribute, CardRarity } from '../../domain/cardGameTypes';
 import { ChemicalCardView } from '../cards/ChemicalCardView';
 import { CardDetailModal } from '../cards/CardDetailModal';
 import { CardScientificInspector } from '../duel/CardScientificInspector';
+import { SandboxReactionLabModal } from './SandboxReactionLabModal';
 import { sound } from '../../audio/soundEngine';
 import {
   DeckManagementService,
@@ -183,6 +186,7 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
   const [selectedInspectCard, setSelectedInspectCard] = useState<PlayableCardDef | null>(null);
   const [hoverInspectCard, setHoverInspectCard] = useState<PlayableCardDef | null>(null);
   const [showArchetypeDrawer, setShowArchetypeDrawer] = useState<boolean>(false);
+  const [showSandboxLab, setShowSandboxLab] = useState<boolean>(false);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState<boolean>(false);
   const [showDeepScienceInspector, setShowDeepScienceInspector] = useState<boolean>(false);
   const [notification, setNotification] = useState<string | null>(null);
@@ -269,9 +273,9 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
   const isValidSideCount = sideCards.length <= MAX_SIDE_DECK_CARDS;
   const isDeckValid = validation.isValid;
 
-  // Filter available cards in pool
+  // Filter available cards in canonical deduplicated catalog (1 card per chemical entity/formula!)
   const filteredCatalog = useMemo(() => {
-    return getAllPlayableCards().filter(card => {
+    return getCanonicalPlayableCards().filter(card => {
       // Name / Formula / Lore search
       if (searchQuery.trim()) {
         const query = searchQuery.toLowerCase();
@@ -671,63 +675,73 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
             <Layers className="w-4 h-4 text-cyan-400" />
             {TOTAL_DECK_SLOTS} Ô Bộ Bài Cá Nhân — Đang chọn: Ô {activeSlotIndex + 1}
           </span>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                sound.playUiClick();
+                setShowSandboxLab(true);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/55 text-cyan-200 font-bold text-xs flex items-center gap-1.5 transition"
+            >
+              <Atom className="w-4 h-4 text-cyan-300" />
+              <span>Thử Combo (Sandbox Lab)</span>
+            </button>
             <button
               type="button"
               onClick={() => {
                 sound.playUiClick();
                 setShowArchetypeDrawer((prev) => !prev);
               }}
-              className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold text-[11px] flex items-center gap-1"
+              className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-bold text-xs flex items-center gap-1.5 transition"
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              {showArchetypeDrawer ? 'Ẩn 10 Bộ Bài Mẫu' : `10 Bộ Bài Mẫu (${ARCHETYPE_DECKS.length})`}
+              <Sparkles className="w-4 h-4 text-amber-400" />
+              {showArchetypeDrawer
+                ? `Ẩn ${PREBUILT_DECKS_18.length} Bộ Bài Mẫu`
+                : `${PREBUILT_DECKS_18.length} Bộ Bài Mẫu`}
             </button>
-            <span className="text-[11px] text-slate-400">
+            <span className="text-xs text-slate-400">
               {deckSlots.filter(s => s.mainDeck.length >= MIN_MAIN_DECK_CARDS).length} / {TOTAL_DECK_SLOTS} Sẵn sàng
             </span>
           </div>
         </div>
 
-        {/* Expandable 10 Balanced Archetype Decks Gallery */}
+        {/* Expandable 18 Balanced Chemical Prebuilt Decks Gallery */}
         {showArchetypeDrawer && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 p-2 rounded-xl bg-slate-950/80 border border-amber-500/30">
-            {ARCHETYPE_DECKS.map((arch) => {
-              const ownedMatchCount = arch.mainDeck.filter((id) => (collectionOwned[id] || 0) > 0).length;
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 p-2.5 rounded-xl bg-slate-950/85 border border-amber-500/30 max-h-[340px] overflow-y-auto">
+            {PREBUILT_DECKS_18.map((deck) => {
+              const cards40 = resolvePrebuiltDeck40Cards(deck);
+              const deckIds = cards40.map((c) => c.id);
+              const ownedMatchCount = deckIds.filter((id) => (collectionOwned[id] || 0) > 0).length;
               return (
                 <div
-                  key={arch.id}
-                  className="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-cyan-400/50 flex flex-col justify-between gap-2 transition-all"
+                  key={deck.id}
+                  className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 hover:border-cyan-400/50 flex flex-col justify-between gap-2 transition-all"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-1">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: arch.accentColor }}
-                      />
-                      <span className="text-[10px] font-mono text-slate-400">{arch.difficulty}</span>
+                      <span className="text-[11px] font-bold text-amber-300 truncate">{deck.archetype_vi}</span>
+                      <span className="text-[11px] font-mono text-slate-400 shrink-0">{deck.difficulty_vi}</span>
                     </div>
-                    <div className="text-xs font-extrabold text-white mt-1 line-clamp-1">{arch.name}</div>
-                    <div className="text-[10px] text-slate-400 line-clamp-2 mt-0.5">{arch.subtitle}</div>
-                    <div className="text-[10px] font-mono text-emerald-300 mt-1 truncate">
-                      ⚗️ {arch.signatureEquation}
+                    <div className="text-sm font-extrabold text-white mt-1 line-clamp-1">{deck.name_vi}</div>
+                    <div className="text-xs font-mono text-emerald-300 mt-1 truncate">
+                      {deck.signatureEquation}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-800">
-                    <span className="text-[10px] font-mono text-cyan-300">
-                      {ownedMatchCount}/{arch.mainDeck.length} lá
+                  <div className="flex items-center justify-between gap-1 pt-1.5 border-t border-slate-800">
+                    <span className="text-xs font-mono text-cyan-300">
+                      Sở hữu {ownedMatchCount}/40
                     </span>
                     <button
                       type="button"
                       onClick={() => {
                         sound.playCardSelect();
-                        setDeckName(arch.name);
-                        setMainDeckCardIds([...arch.mainDeck]);
-                        setExtraDeckCardIds([...arch.extraDeck]);
+                        setDeckName(deck.name_vi);
+                        setMainDeckCardIds(deckIds);
                         setSideDeckCardIds([]);
-                        showNotice(`Đã nạp bộ bài mẫu [${arch.name}] (40 lá) vào Ô ${activeSlotIndex + 1}!`);
+                        showNotice(`Đã nạp bộ bài mẫu [${deck.name_vi}] (40 lá) vào Ô ${activeSlotIndex + 1}!`);
                       }}
-                      className="px-2 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-[10px]"
+                      className="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black text-xs"
                     >
                       Nạp Deck
                     </button>
@@ -1413,6 +1427,33 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
                 ))}
               </div>
 
+              {/* Rarity Filter */}
+              <div className="flex items-center gap-1 bg-black/40 p-1 rounded border border-white/10 overflow-x-auto max-w-full">
+                <span className="text-slate-500 text-[10px] uppercase ml-1">Độ hiếm:</span>
+                {(['ALL', 'COMMON', 'RARE', 'SUPER_RARE', 'ULTRA_RARE', 'SECRET_RARE'] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setSelectedRarity(r)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all whitespace-nowrap ${
+                      selectedRarity === r ? 'bg-fuchsia-400 text-obsidian' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {r === 'ALL'
+                      ? 'Tất cả'
+                      : r === 'SECRET_RARE'
+                        ? 'Mythic'
+                        : r === 'ULTRA_RARE'
+                          ? 'Ultra'
+                          : r === 'SUPER_RARE'
+                            ? 'SR'
+                            : r === 'RARE'
+                              ? 'Rare'
+                              : 'Common'}
+                  </button>
+                ))}
+              </div>
+
               {/* Archetype Dropdown Filter */}
               <div className="flex items-center gap-1.5 bg-black/40 p-1 rounded border border-white/10 text-xs font-mono">
                 <span className="text-slate-500 text-[10px] uppercase ml-1">Họ bài:</span>
@@ -1458,7 +1499,7 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8 gap-2 overflow-y-auto max-h-[540px] p-1.5 scrollbar-thin scrollbar-thumb-cyan-ion/40">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-4 overflow-y-auto max-h-[600px] p-2 scrollbar-thin scrollbar-thumb-cyan-ion/40">
               {paginatedCatalog.map((card) => {
                 const countInDeck = deckCardCounts[card.id] || 0;
                 const maxOwned = collectionOwned[card.id] || 0;
@@ -1469,73 +1510,83 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
                     onMouseEnter={() => setHoverInspectCard(card)}
                     onMouseLeave={() => setHoverInspectCard(null)}
                     onClick={() => setSelectedInspectCard(card)}
-                    className={`relative cursor-pointer transition-all flex flex-col p-1 rounded-xl border group ${
+                    className={`relative cursor-pointer transition-all flex flex-col justify-between p-2.5 rounded-2xl border group ${
                       selectedInspectCard?.id === card.id
-                        ? 'bg-cyan-950/60 border-cyan-300 ring-2 ring-cyan-400 shadow-lg shadow-cyan-500/25 scale-[1.02]'
+                        ? 'bg-cyan-950/60 border-cyan-300 ring-2 ring-cyan-400 shadow-lg shadow-cyan-500/25'
                         : maxOwned === 0
-                          ? 'bg-black/60 border-white/5 opacity-75'
-                          : 'bg-black/40 hover:bg-navy/50 border-white/10 hover:border-cyan-ion/60'
+                          ? 'bg-slate-950/75 border-slate-800 opacity-80 hover:opacity-100'
+                          : 'bg-slate-900/85 hover:bg-slate-900 border-slate-700/80 hover:border-cyan-400/70'
                     }`}
                   >
                     <div className="flex justify-center">
-                      <ChemicalCardView card={card} size="xs" />
+                      <ChemicalCardView card={card} size="sm" />
                     </div>
 
-                    <div className="mt-1.5 flex items-center justify-between text-[10px] font-mono px-0.5">
-                      <span className={maxOwned === 0 ? 'text-amber-400/80 font-semibold' : 'text-slate-400'}>
-                        {maxOwned === 0 ? 'Chưa sở hữu' : `Sở hữu: x${maxOwned}`}
-                      </span>
-                      <span className={countInDeck >= 3 ? 'text-red-400 font-bold' : 'text-cyan-ion'}>
-                        Deck: {countInDeck}/3
-                      </span>
-                    </div>
+                    <div className="mt-2 space-y-1">
+                      <div
+                        title={card.name}
+                        className="text-sm font-extrabold text-white leading-snug line-clamp-1"
+                      >
+                        {card.name}
+                      </div>
 
-                    <div className="mt-1 flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedInspectCard(card);
-                        }}
-                        className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-[9px] font-bold flex items-center justify-center border border-white/10"
-                        title="Xem chi tiết hồ sơ thẻ"
-                      >
-                        <Info className="w-3 h-3 text-cyan-400" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (canAdd) handleAddCard(card, 'AUTO');
-                        }}
-                        disabled={!canAdd}
-                        className={`flex-1 py-1 rounded font-mono text-[9px] font-bold flex items-center justify-center gap-0.5 transition-all ${
-                          canAdd
-                            ? 'bg-cyan-ion/90 hover:bg-cyan-400 text-obsidian shadow'
-                            : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-white/10'
-                        }`}
-                        title={canAdd ? 'Thêm vào Main/Extra Deck' : 'Đã đạt giới hạn 3 bản sao'}
-                      >
-                        <Plus className="w-2.5 h-2.5" />
-                        Deck
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (canAdd) handleAddCard(card, 'SIDE');
-                        }}
-                        disabled={!canAdd || sideDeckCardIds.length >= MAX_SIDE_DECK_CARDS}
-                        className={`flex-1 py-1 rounded font-mono text-[9px] font-bold flex items-center justify-center gap-0.5 transition-all ${
-                          canAdd && sideDeckCardIds.length < MAX_SIDE_DECK_CARDS
-                            ? 'bg-amber-400/90 hover:bg-amber-300 text-obsidian shadow'
-                            : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-white/10'
-                        }`}
-                        title={canAdd ? 'Thêm vào Side Deck' : 'Đã đạt giới hạn'}
-                      >
-                        <Shield className="w-2.5 h-2.5" />
-                        Side
-                      </button>
+                      <div className="flex items-center justify-between text-xs font-mono">
+                        <span className={maxOwned === 0 ? 'text-amber-400 font-semibold' : 'text-slate-300'}>
+                          {maxOwned === 0 ? 'Chưa sở hữu' : `Kho: x${maxOwned}`}
+                        </span>
+                        <span className={countInDeck >= 3 ? 'text-rose-400 font-bold' : 'text-cyan-300 font-bold'}>
+                          Deck: {countInDeck}/3
+                        </span>
+                      </div>
+
+                      <div className="pt-1 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedInspectCard(card);
+                            setIsDetailModalOpen(true);
+                          }}
+                          className="min-w-[34px] min-h-[34px] rounded-lg bg-slate-800 hover:bg-slate-700 text-cyan-300 flex items-center justify-center border border-slate-700"
+                          title="Xem chi tiết 3D thẻ bài"
+                        >
+                          <Info className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (canAdd) handleAddCard(card, 'AUTO');
+                          }}
+                          disabled={!canAdd}
+                          className={`flex-1 min-h-[34px] px-2 rounded-lg font-mono text-xs font-extrabold flex items-center justify-center gap-1 transition-all ${
+                            canAdd
+                              ? 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
+                          }`}
+                          title={canAdd ? 'Thêm vào Main/Extra Deck' : 'Cần sở hữu hoặc đã đủ 3 bản sao'}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Main
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (canAdd) handleAddCard(card, 'SIDE');
+                          }}
+                          disabled={!canAdd || sideDeckCardIds.length >= MAX_SIDE_DECK_CARDS}
+                          className={`flex-1 min-h-[34px] px-2 rounded-lg font-mono text-xs font-extrabold flex items-center justify-center gap-1 transition-all ${
+                            canAdd && sideDeckCardIds.length < MAX_SIDE_DECK_CARDS
+                              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow'
+                              : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
+                          }`}
+                          title={canAdd ? 'Thêm vào Side Deck' : 'Đã đạt giới hạn'}
+                        >
+                          <Shield className="w-3.5 h-3.5" />
+                          Side
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1968,6 +2019,12 @@ export const TacticalDeckBuilderTab: React.FC<TacticalDeckBuilderTabProps> = ({
         cardCollection={collectionOwned}
         onSelectCard={(c) => setSelectedInspectCard(c)}
         onAddCardToDeck={(c) => handleAddCard(c, 'MAIN')}
+      />
+
+      {/* Sandbox Reaction Lab Modal (Test 2 Substances + Conditions & Preview Spawned Products) */}
+      <SandboxReactionLabModal
+        isOpen={showSandboxLab}
+        onClose={() => setShowSandboxLab(false)}
       />
     </div>
   );

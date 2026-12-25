@@ -11,6 +11,7 @@ import {
   GACHA_TIMINGS,
   GachaPackOpenSession,
   GachaStage,
+  RARITY_RANK,
   getGachaPaletteForRarity,
   getHighestRarityInPack,
   getVisibleBatchIndices,
@@ -20,6 +21,7 @@ import { UNIFIED_ECONOMY_PRICES } from '../../domain/currencySystem';
 import type { PlayableCardDef } from '../../domain/cardGameTypes';
 import { GachaCanvasVfx, GachaCanvasVfxHandle } from './GachaCanvasVfx';
 import { GachaRevealCard } from './GachaRevealCard';
+import { CardIllustration } from '../../assets/svg/CardIllustrations';
 import { CardDetailModal } from '../cards/CardDetailModal';
 import { sound } from '../../audio/soundEngine';
 import {
@@ -28,11 +30,94 @@ import {
   CheckCircle2,
   Coins,
   FastForward,
+  LayoutGrid,
   Layers,
+  Lock,
   RotateCw,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
+
+// Procedural Web Audio API Synthesizer for AAA Gacha SFX (zero external mp3 dependency)
+function createGachaSynth() {
+  let ctx: AudioContext | null = null;
+  let muted = false;
+
+  const ensureCtx = (): AudioContext | null => {
+    if (muted || typeof window === 'undefined') return null;
+    const Ctor =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctor) return null;
+    if (!ctx) ctx = new Ctor();
+    if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+    return ctx;
+  };
+
+  return {
+    setMuted(m: boolean) {
+      muted = m;
+    },
+    playCapacitorRise() {
+      const c = ensureCtx();
+      if (!c) return;
+      const now = c.currentTime;
+      const osc = c.createOscillator();
+      const gain = c.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(760, now + 1.15);
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.08, now + 0.9);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.2);
+      osc.connect(gain).connect(c.destination);
+      osc.start(now);
+      osc.stop(now + 1.22);
+    },
+    playBigBangBoom() {
+      const c = ensureCtx();
+      if (!c) return;
+      const now = c.currentTime;
+      const sub = c.createOscillator();
+      const g = c.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(135, now);
+      sub.frequency.exponentialRampToValueAtTime(34, now + 0.55);
+      g.gain.setValueAtTime(0.28, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+      sub.connect(g).connect(c.destination);
+      sub.start(now);
+      sub.stop(now + 0.62);
+    },
+    playFlipChime(highDrama: boolean) {
+      const c = ensureCtx();
+      if (!c) return;
+      const now = c.currentTime;
+      const freqs = highDrama ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [587.33, 880];
+      freqs.forEach((f, idx) => {
+        const osc = c.createOscillator();
+        const g = c.createGain();
+        osc.type = highDrama ? 'triangle' : 'sine';
+        const t = now + idx * 0.045;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(highDrama ? 0.11 : 0.06, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.001, t + (highDrama ? 0.65 : 0.24));
+        osc.connect(g).connect(c.destination);
+        osc.start(t);
+        osc.stop(t + (highDrama ? 0.7 : 0.26));
+      });
+    },
+    dispose() {
+      if (ctx) {
+        void ctx.close().catch(() => {});
+        ctx = null;
+      }
+    },
+  };
+}
 
 export interface GachaPackOpenPageProps {
   session: GachaPackOpenSession;
@@ -53,6 +138,7 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
 }) => {
   const vfxRef = useRef<GachaCanvasVfxHandle | null>(null);
   const timersRef = useRef<number[]>([]);
+  const synthRef = useRef<ReturnType<typeof createGachaSynth> | null>(null);
 
   const [stage, setStage] = useState<GachaStage>('ANTICIPATION');
   const [burstEntered, setBurstEntered] = useState<boolean>(false);
@@ -61,8 +147,23 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
   const [revealedSet, setRevealedSet] = useState<Set<number>>(() => new Set());
   const [chargingSet, setChargingSet] = useState<Set<number>>(() => new Set());
   const [batchIndex, setBatchIndex] = useState<number>(0);
+  const [showFullSummary, setShowFullSummary] = useState<boolean>(false);
+  const [sfxMuted, setSfxMuted] = useState<boolean>(false);
   const [inspectCard, setInspectCard] = useState<PlayableCardDef | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const synth = createGachaSynth();
+    synthRef.current = synth;
+    return () => {
+      synth.dispose();
+      synthRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    synthRef.current?.setMuted(sfxMuted);
+  }, [sfxMuted]);
 
   const clearAllTimers = useCallback(() => {
     for (const id of timersRef.current) {
@@ -92,9 +193,39 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
 
   const revealedCount = revealedSet.size;
   const totalCards = session.cards.length;
+  const isMultiPackPull = totalCards > 5;
   const allCurrentBatchRevealed =
     visibleIndices.length > 0 && visibleIndices.every((idx) => revealedSet.has(idx));
   const allPackCardsRevealed = totalCards > 0 && revealedCount >= totalCards;
+
+  const newCardIndexSet = useMemo(
+    () => new Set<number>(session.newCardIndices ?? []),
+    [session.newCardIndices],
+  );
+
+  // Sorted full summary items (Mythic -> Ultra -> SR -> Rare -> Common) for mandatory 50-card overview
+  const sortedSummaryEntries = useMemo(() => {
+    return session.cards
+      .map((card, idx) => ({
+        card,
+        idx,
+        isNew: newCardIndexSet.has(idx),
+        dupAtm: session.duplicateAtmByIndex[idx] || 0,
+      }))
+      .sort((a, b) => {
+        const rankDiff = (RARITY_RANK[b.card.rarity] ?? 1) - (RARITY_RANK[a.card.rarity] ?? 1);
+        if (rankDiff !== 0) return rankDiff;
+        if (a.isNew !== b.isNew) return a.isNew ? -1 : 1;
+        return a.idx - b.idx;
+      });
+  }, [session.cards, session.duplicateAtmByIndex, newCardIndexSet]);
+
+  // Automatically open full 50-card summary once all 50/50 cards are revealed
+  useEffect(() => {
+    if (isMultiPackPull && allPackCardsRevealed && stage === 'REVEAL') {
+      setShowFullSummary(true);
+    }
+  }, [isMultiPackPull, allPackCardsRevealed, stage]);
 
   const nextPullCostElc =
     session.pullCount === 10
@@ -107,6 +238,7 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
     setShowFlash(true);
     setCameraShake(true);
     sound.playExplosion();
+    synthRef.current?.playBigBangBoom();
     vfxRef.current?.triggerBigBang(packPalette);
 
     // Let cards fly outward from center on the very next frame
@@ -131,10 +263,12 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
     setRevealedSet(new Set());
     setChargingSet(new Set());
     setBatchIndex(0);
+    setShowFullSummary(false);
     setInspectCard(null);
     setErrorNotice(null);
 
-    // Escalating Anticipation Heartbeats
+    // Escalating Anticipation Heartbeats + Procedural Web Audio Capacitor Rise
+    synthRef.current?.playCapacitorRise();
     sound.playPackHeartbeat(0.35);
     schedule(() => sound.playPackHeartbeat(0.65), 420);
     schedule(() => sound.playPackHeartbeat(0.95), 860);
@@ -182,9 +316,11 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
             return next;
           });
           sound.playVictory();
+          synthRef.current?.playFlipChime(true);
         }, GACHA_TIMINGS.DRAMATIC_PREFLIP_MS);
       } else {
         sound.playCardSelect();
+        synthRef.current?.playFlipChime(false);
         vfxRef.current?.triggerCardRevealBurst(fxX, fxY, card.rarity);
         setRevealedSet((prev) => {
           const next = new Set(prev);
@@ -261,8 +397,15 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
   }, [stage, clearAllTimers, packPalette, allPackCardsRevealed, handleRevealAllDomino]);
 
   // Stage 4 -> Gather 5 cards back to center -> Seamlessly start Stage 1 for next pack!
+  // LOCKED until ALL cards in the pull (e.g. 50/50) have been revealed!
   const handleOpenNextLoop = useCallback(() => {
     if (stage !== 'REVEAL') return;
+    if (!allPackCardsRevealed) {
+      sound.playErrorFizzle();
+      setErrorNotice(`Hãy mở và xem hết ${totalCards} lá trước khi mở tiếp!`);
+      schedule(() => setErrorNotice(null), 3000);
+      return;
+    }
     if (elcBalance < nextPullCostElc) {
       sound.playErrorFizzle();
       setErrorNotice(
@@ -289,6 +432,8 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
     }, GACHA_TIMINGS.GATHER_MS);
   }, [
     stage,
+    allPackCardsRevealed,
+    totalCards,
     elcBalance,
     nextPullCostElc,
     clearAllTimers,
@@ -394,6 +539,16 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
             </span>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setSfxMuted((m) => !m)}
+            aria-label={sfxMuted ? 'Bật âm thanh mở rương' : 'Tắt âm thanh mở rương'}
+            title={sfxMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+            className="min-w-[42px] min-h-[42px] rounded-xl border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-200 flex items-center justify-center transition"
+          >
+            {sfxMuted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4 text-cyan-300" />}
+          </button>
+
           {stage === 'ANTICIPATION' || stage === 'BIG_BANG' ? (
             <button
               type="button"
@@ -406,6 +561,21 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
             </button>
           ) : (
             <div className="flex items-center gap-2">
+              {isMultiPackPull && allPackCardsRevealed && (
+                <button
+                  type="button"
+                  data-testid="gacha-toggle-summary-btn"
+                  onClick={() => {
+                    sound.playUiClick();
+                    setShowFullSummary((v) => !v);
+                  }}
+                  className="min-h-[42px] px-3.5 rounded-xl border border-cyan-400/50 bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-200 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition"
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                  <span>{showFullSummary ? 'Xem Từng Gói (5)' : `Tổng Kết ${totalCards} Lá`}</span>
+                </button>
+              )}
+
               {!allPackCardsRevealed && (
                 <button
                   type="button"
@@ -518,6 +688,85 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
               </p>
             </div>
           </div>
+        ) : showFullSummary && isMultiPackPull && allPackCardsRevealed ? (
+          /* MANDATORY FULL 50-CARD SUMMARY GRID (Sorted Mythic -> Ultra -> SR -> Rare -> Common) */
+          <div
+            data-testid="gacha-full-summary-grid"
+            className="w-full max-w-6xl h-full max-h-[68vh] rounded-2xl border border-cyan-500/35 bg-slate-950/90 backdrop-blur-md p-3 sm:p-4 flex flex-col gap-3 shadow-2xl overflow-hidden"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-amber-300" />
+                <h2 className="text-sm sm:text-base font-black text-white">
+                  Tổng Kết Đầy Đủ {totalCards} Lá Bài (Xếp theo Độ Hiếm)
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/40 text-amber-200 font-bold">
+                  Mới: {newCardIndexSet.size} lá
+                </span>
+                {session.totalAtmGained > 0 && (
+                  <span className="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/40 text-cyan-200 font-bold">
+                    Trùng quy đổi: +{session.totalAtmGained.toLocaleString('vi-VN')} ATM
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto pr-1 grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10 gap-2">
+              {sortedSummaryEntries.map(({ card, idx, isNew, dupAtm }) => {
+                const pal = getGachaPaletteForRarity(card.rarity);
+                return (
+                  <button
+                    key={`sum-${session.sessionId}-${idx}`}
+                    type="button"
+                    onClick={() => {
+                      sound.playCardSelect();
+                      setInspectCard(card);
+                    }}
+                    className={`group relative rounded-xl border p-1.5 bg-slate-900/90 hover:bg-slate-800/95 hover:-translate-y-0.5 transition text-left flex flex-col justify-between gap-1 ${pal.ringClass}`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[9px] font-mono font-black uppercase truncate text-slate-200">
+                        {card.rarity === 'SECRET_RARE'
+                          ? 'MYTHIC'
+                          : card.rarity === 'ULTRA_RARE'
+                            ? 'ULTRA'
+                            : card.rarity === 'SUPER_RARE'
+                              ? 'SR'
+                              : card.rarity}
+                      </span>
+                      {isNew && dupAtm === 0 ? (
+                        <span className="px-1 rounded bg-amber-300 text-slate-950 font-mono text-[8px] font-black">
+                          NEW
+                        </span>
+                      ) : dupAtm > 0 ? (
+                        <span className="px-1 rounded bg-cyan-950 text-cyan-200 font-mono text-[8px] font-bold">
+                          +{dupAtm}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="w-full aspect-square rounded-lg bg-slate-950/90 border border-white/10 p-1 flex items-center justify-center overflow-hidden">
+                      <CardIllustration
+                        cardId={card.id}
+                        chemicalFormula={card.chemicalFormula}
+                        attribute={card.attribute}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="space-y-0.5">
+                      <div className="font-mono text-[10px] font-black text-cyan-300 truncate">
+                        {card.chemicalFormula || card.id}
+                      </div>
+                      <div className="text-[10px] font-bold text-white truncate" title={card.name}>
+                        {card.name}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         ) : (
           /* STAGE 2, 3, 4: BALANCED 5-IN-1-ROW RESPONSIVE STAGE */
           <div className="w-full max-w-6xl mx-auto flex flex-col items-center justify-center gap-3 sm:gap-4 min-h-0">
@@ -576,6 +825,7 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
                     isGathering={stage === 'GATHERING'}
                     isRevealed={revealedSet.has(cardIdx)}
                     isCharging={chargingSet.has(cardIdx)}
+                    isNew={newCardIndexSet.has(cardIdx)}
                     duplicateAtmYield={session.duplicateAtmByIndex[cardIdx] || 0}
                     onRequestFlip={(cx, cy) => flipCardAtIndex(cardIdx, cx, cy)}
                     onInspectRevealed={(c) => {
@@ -632,17 +882,39 @@ export const GachaPackOpenPage: React.FC<GachaPackOpenPageProps> = ({
           }}
           className="flex flex-wrap items-center justify-center gap-3 sm:gap-4"
         >
-          {/* 1. Primary Glowing Border-Beam Button: Mở Tiếp (150 ELC / 1.350 ELC) */}
-          <div className="p-[2px] rounded-2xl bg-gradient-to-r from-fuchsia-500 via-amber-400 to-cyan-400 gacha-border-beam shadow-xl shadow-fuchsia-500/25">
+          {/* 1. Primary Glowing Border-Beam Button: Mở Tiếp — STRICTLY LOCKED until all cards (e.g. 50/50) are revealed! */}
+          <div
+            title={
+              allPackCardsRevealed
+                ? `Mở thêm gói mới (${nextPullCostElc.toLocaleString('vi-VN')} ELC)`
+                : `Hãy xem hết ${totalCards} lá trước khi mở tiếp`
+            }
+            className={`p-[2px] rounded-2xl ${
+              allPackCardsRevealed
+                ? 'bg-gradient-to-r from-fuchsia-500 via-amber-400 to-cyan-400 gacha-border-beam shadow-xl shadow-fuchsia-500/25'
+                : 'bg-slate-700/70'
+            }`}
+          >
             <button
               type="button"
               data-testid="gacha-open-next-btn"
+              disabled={!allPackCardsRevealed}
               onClick={handleOpenNextLoop}
-              className="min-h-[48px] px-6 sm:px-7 py-2.5 rounded-[14px] bg-gradient-to-r from-fuchsia-700 via-purple-700 to-amber-600 hover:brightness-110 text-white text-sm sm:text-base font-black inline-flex items-center gap-2 transition"
+              className={`min-h-[48px] px-6 sm:px-7 py-2.5 rounded-[14px] text-sm sm:text-base font-black inline-flex items-center gap-2 transition ${
+                allPackCardsRevealed
+                  ? 'bg-gradient-to-r from-fuchsia-700 via-purple-700 to-amber-600 hover:brightness-110 text-white cursor-pointer'
+                  : 'bg-slate-900 text-slate-400 cursor-not-allowed'
+              }`}
             >
-              <Sparkles className="w-5 h-5 text-amber-200 shrink-0" />
+              {allPackCardsRevealed ? (
+                <Sparkles className="w-5 h-5 text-amber-200 shrink-0" />
+              ) : (
+                <Lock className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
               <span>
-                Mở Tiếp ({nextPullCostElc.toLocaleString('vi-VN')} ELC)
+                {allPackCardsRevealed
+                  ? `Mở Tiếp (${nextPullCostElc.toLocaleString('vi-VN')} ELC)`
+                  : `Mở Tiếp (Cần mở đủ ${revealedCount}/${totalCards} lá)`}
               </span>
             </button>
           </div>

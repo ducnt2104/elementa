@@ -262,6 +262,8 @@ export const GachaCanvasVfx = forwardRef<GachaCanvasVfxHandle, GachaCanvasVfxPro
       let lastTime = performance.now();
       let orbitAngle = 0;
       let siphonSpawnAcc = 0;
+      let meteorProgress = 0;
+      let prevStage: GachaStage = stageRef.current;
 
       const initMotes = (w: number, h: number) => {
         const list: AmbientMote[] = [];
@@ -392,8 +394,76 @@ export const GachaCanvasVfx = forwardRef<GachaCanvasVfxHandle, GachaCanvasVfxPro
         }
         ctx.globalAlpha = 1;
 
-        // 4. Stage 1 Four-Corner Energy Siphon Streams
+        // 4. Stage 1 Genshin-Style Shooting Meteor Sky-Streak & Four-Corner Energy Siphon
         if (curStage === 'ANTICIPATION') {
+          if (prevStage !== 'ANTICIPATION') {
+            meteorProgress = 0;
+          }
+          meteorProgress = Math.min(1, meteorProgress + dt / 1.15);
+
+          // Diagonal meteor arc from top-left sky down to central atomic core
+          const startX = w * 0.08;
+          const startY = h * 0.06;
+          const ctrlX = w * 0.54;
+          const ctrlY = h * 0.14;
+          const t = meteorProgress;
+          const invT = 1 - t;
+          const mx = invT * invT * startX + 2 * invT * t * ctrlX + t * t * cx;
+          const my = invT * invT * startY + 2 * invT * t * ctrlY + t * t * cy;
+
+          const tailT = Math.max(0, t - 0.24);
+          const invTail = 1 - tailT;
+          const tx = invTail * invTail * startX + 2 * invTail * tailT * ctrlX + tailT * tailT * cx;
+          const ty = invTail * invTail * startY + 2 * invTail * tailT * ctrlY + tailT * tailT * cy;
+
+          // Color shift along meteor trajectory (Blue -> Purple -> Gold/Rainbow for higher tiers)
+          const meteorColor =
+            t < 0.35
+              ? '#38bdf8'
+              : t < 0.65
+                ? pal.tier === 'STANDARD'
+                  ? '#38bdf8'
+                  : '#c084fc'
+                : pal.primaryHex;
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const grad = ctx.createLinearGradient(tx, ty, mx, my);
+          grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+          grad.addColorStop(0.55, `${meteorColor}aa`);
+          grad.addColorStop(1, '#ffffff');
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 5 + t * 8;
+          ctx.lineCap = 'round';
+          ctx.shadowColor = meteorColor;
+          ctx.shadowBlur = 24;
+          ctx.beginPath();
+          ctx.moveTo(tx, ty);
+          ctx.lineTo(mx, my);
+          ctx.stroke();
+
+          // Brilliant meteor star head
+          ctx.fillStyle = '#ffffff';
+          drawStar(ctx, mx, my, 8 + t * 9, orbitAngle * 2.5);
+          ctx.restore();
+
+          // Trail stardust sparks off the meteor
+          if (Math.random() < 0.85) {
+            sparksRef.current.push({
+              x: mx + (Math.random() - 0.5) * 14,
+              y: my + (Math.random() - 0.5) * 14,
+              vx: (Math.random() - 0.5) * 70,
+              vy: (Math.random() - 0.5) * 70,
+              life: 0,
+              maxLife: 0.38 + Math.random() * 0.28,
+              size: 2 + Math.random() * 3,
+              color: meteorColor,
+              isStar: Math.random() < 0.5,
+              rotation: Math.random() * Math.PI,
+              vRot: (Math.random() - 0.5) * 6,
+            });
+          }
+
           siphonSpawnAcc += dt * 95;
           const corners = [
             { x: 0, y: 0 },
@@ -423,6 +493,7 @@ export const GachaCanvasVfx = forwardRef<GachaCanvasVfxHandle, GachaCanvasVfxPro
             });
           }
         }
+        prevStage = curStage;
 
         // Render & Update Siphon Beams
         ctx.save();

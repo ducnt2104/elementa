@@ -101,6 +101,16 @@ impl StorageBackend for MemoryStore {
             .cloned())
     }
 
+    async fn delete_user_by_email(&self, email: &str) -> AppResult<bool> {
+        let mut db = self.db.lock().await;
+        let key = email.trim().to_lowercase();
+        if let Some(uid) = db.email_index.remove(&key) {
+            db.users.remove(&uid);
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     async fn update_user(&self, user: &UserRecord) -> AppResult<()> {
         let mut db = self.db.lock().await;
         let Some(existing) = db.users.get(&user.id).cloned() else {

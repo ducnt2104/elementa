@@ -10,7 +10,7 @@ pub mod state;
 pub mod storage;
 pub mod ws;
 
-use crate::auth::bootstrap_super_admin;
+use crate::auth::{bootstrap_super_admin, purge_legacy_demo_accounts};
 use crate::config::ServerConfig;
 use crate::error::AppResult;
 use crate::routes::build_router;
@@ -131,6 +131,7 @@ pub async fn build_app(config: ServerConfig) -> AppResult<(Router, AppState)> {
         }
     };
 
+    purge_legacy_demo_accounts(store.as_ref()).await?;
     bootstrap_super_admin(store.as_ref(), &config).await?;
 
     let state = AppState::new(config, store);

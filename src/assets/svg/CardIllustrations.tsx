@@ -706,24 +706,385 @@ export const CardIllustration: React.FC<CardIllustrationProps> = ({
     );
   }
 
-  // 26. Default Archetype Geometric Core (Fallback for other cards)
+  // 26. Procedural Elemental Artwork Engine (Zero cloned blue Bohr atoms!)
+  // Generates distinct multi-layer chemistry artwork based on substance family, formula, and deterministic hash.
+  const formula = (chemicalFormula || '').trim();
+  const normFormula = formula.toLowerCase();
+  const seedKey = `${cardId}:${formula}:${attribute}`;
+  let hash = 2166136261;
+  for (let i = 0; i < seedKey.length; i++) {
+    hash ^= seedKey.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const hAbs = Math.abs(hash);
+  const uid = `proc_${(hAbs % 1000000).toString(36)}`;
+  const rotDeg = (hAbs % 70) - 35;
+
+  // Family Classification (IUPAC Chemistry)
+  const isReactionFormula = formula.includes('+') || formula.includes('→') || formula.includes('->');
+  const isAlkali =
+    /^(li|na|k|rb|cs|fr)$/i.test(formula) ||
+    cardId.includes('alkali') ||
+    attribute === 'PYRO';
+  const isHalogen =
+    /^(f|f2|cl|cl2|br|br2|i|i2|at)$/i.test(formula) ||
+    cardId.includes('halogen');
+  const isNobleGas =
+    /^(he|ne|ar|kr|xe|rn|og)$/i.test(formula) ||
+    attribute === 'NOBLE_VOID' ||
+    cardId.includes('noble');
+  const isRadioactive =
+    /^(u|pu|ra|th|po|ac|pa|np|am|cm|bk|cf|es|fm|md|no|lr|u235|pu239)$/i.test(formula) ||
+    cardId.includes('nuclear') ||
+    cardId.includes('radioactive');
+  const isStrongAcid =
+    /^(hcl|h2so4|hno3|hf|hbr|hi|h3po4|h2s|h2co3|hclo4|ch3cooh)$/i.test(normFormula) ||
+    normFormula.startsWith('h2so') ||
+    normFormula.startsWith('hno') ||
+    normFormula.includes('hcl') ||
+    attribute === 'ACID_DARK';
+  const isStrongBase =
+    /oh/i.test(formula) ||
+    /^(naoh|koh|lioh|ca\(oh\)2|ba\(oh\)2|nh3|nh4oh)$/i.test(normFormula);
+  const isOrganic =
+    /^(ch4|c2h4|c2h2|c2h6|c6h6|c2h5oh|ch3oh|c3h8|c|co2|co)$/i.test(normFormula) ||
+    /^c\d+h\d+/i.test(normFormula);
+  const isTransitionMetal =
+    /^(fe|cu|zn|ti|cr|mn|co|ni|ag|au|pt|pd|w|al|mg|ca|ba|pb|sn|hg|v)$/i.test(formula) ||
+    attribute === 'TERRA';
+
+  // Helper short label for center badge
+  const displayLabel = formula.length > 10 ? `${formula.slice(0, 9)}…` : formula || '⚛';
+  const labelFontSize = displayLabel.length > 7 ? 8.5 : displayLabel.length > 4 ? 10.5 : 13;
+
+  // A. Reaction / Collision Formula Artwork (e.g. H2SO4+CaCO3, Fe + H2S, Na + H2O)
+  if (isReactionFormula) {
+    const isCorrosive = normFormula.includes('h2so4') || normFormula.includes('hcl') || normFormula.includes('h2s') || normFormula.includes('hno3');
+    const leftColor = isCorrosive ? '#a3e635' : '#f97316';
+    const rightColor = isCorrosive ? '#c084fc' : '#38bdf8';
+    const parts = formula.split(/\+|→|->/).map((s) => s.trim()).filter(Boolean);
+    const leftSym = (parts[0] || 'A').slice(0, 6);
+    const rightSym = (parts[1] || 'B').slice(0, 6);
+
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id={`${uid}_bg`} cx="50%" cy="50%" r="55%">
+            <stop offset="0%" stopColor={isCorrosive ? '#581c87' : '#7c2d12'} stopOpacity="0.85" />
+            <stop offset="65%" stopColor="#0f172a" stopOpacity="0.95" />
+            <stop offset="100%" stopColor="#020617" />
+          </radialGradient>
+        </defs>
+        <rect x="6" y="6" width="148" height="148" rx="18" fill={`url(#${uid}_bg)`} />
+        {/* Energy collision vortex */}
+        <path
+          d="M22 115 Q60 65 80 80 T138 45"
+          stroke={leftColor}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+        <path
+          d="M22 45 Q65 95 80 80 T138 115"
+          stroke={rightColor}
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          opacity="0.7"
+        />
+        {/* Collision starburst */}
+        <polygon
+          points="80,44 88,68 112,72 92,86 98,110 80,95 62,110 68,86 48,72 72,68"
+          fill="#fef08a"
+          fillOpacity="0.22"
+          stroke="#fde047"
+          strokeWidth="1.5"
+        />
+        {/* Reactant A orb */}
+        <circle cx="44" cy="76" r="22" fill="#0f172a" stroke={leftColor} strokeWidth="2.5" />
+        <text x="44" y="80" textAnchor="middle" fill="#fff" fontSize={leftSym.length > 4 ? 8.5 : 10.5} fontWeight="900" fontFamily="monospace">
+          {leftSym}
+        </text>
+        {/* Reactant B orb */}
+        <circle cx="116" cy="76" r="22" fill="#0f172a" stroke={rightColor} strokeWidth="2.5" />
+        <text x="116" y="80" textAnchor="middle" fill="#fff" fontSize={rightSym.length > 4 ? 8.5 : 10.5} fontWeight="900" fontFamily="monospace">
+          {rightSym}
+        </text>
+        {/* Spark center */}
+        <circle cx="80" cy="76" r="9" fill="#ffffff" opacity="0.9" />
+        <circle cx="80" cy="76" r="14" stroke="#facc15" strokeWidth="1.5" strokeDasharray="3 2" />
+        {/* Bottom formula strip */}
+        <rect x="18" y="122" width="124" height="22" rx="6" fill="#020617" fillOpacity="0.88" stroke={leftColor} strokeWidth="1" />
+        <text x="80" y="137" textAnchor="middle" fill="#f8fafc" fontSize="9.5" fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // B. Radioactive / Actinide Fission Core
+  if (isRadioactive) {
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id={`${uid}_rad`} cx="50%" cy="50%" r="52%">
+            <stop offset="0%" stopColor="#bef264" stopOpacity="0.95" />
+            <stop offset="45%" stopColor="#eab308" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#090d16" />
+          </radialGradient>
+        </defs>
+        <circle cx="80" cy="80" r="70" fill={`url(#${uid}_rad)`} />
+        {/* Cherenkov rings */}
+        <circle cx="80" cy="80" r="58" stroke="#22d3ee" strokeWidth="1.8" strokeDasharray="6 4" />
+        <ellipse cx="80" cy="80" rx="62" ry="22" stroke="#facc15" strokeWidth="2" transform={`rotate(${rotDeg} 80 80)`} />
+        <ellipse cx="80" cy="80" rx="62" ry="22" stroke="#a3e635" strokeWidth="2" transform={`rotate(${rotDeg + 60} 80 80)`} />
+        {/* Trefoil nuclear blades */}
+        <path d="M80 64 L66 30 A44 44 0 0 1 94 30 Z" fill="#facc15" opacity="0.82" />
+        <path d="M66 88 L35 106 A44 44 0 0 1 22 80 Z" fill="#facc15" opacity="0.82" />
+        <path d="M94 88 L125 106 A44 44 0 0 0 138 80 Z" fill="#facc15" opacity="0.82" />
+        <circle cx="80" cy="80" r="19" fill="#090d16" stroke="#bef264" strokeWidth="2.5" />
+        <text x="80" y="85" textAnchor="middle" fill="#fef08a" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // C. Noble Gas Prismatic Octet Shield
+  if (isNobleGas) {
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id={`${uid}_nob`} cx="50%" cy="50%" r="55%">
+            <stop offset="0%" stopColor="#818cf8" stopOpacity="0.85" />
+            <stop offset="55%" stopColor="#312e81" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#020617" />
+          </radialGradient>
+        </defs>
+        <circle cx="80" cy="80" r="70" fill={`url(#${uid}_nob)`} />
+        {/* Closed 8e- geometric hexagonal barrier */}
+        <polygon points="80,18 134,49 134,111 80,142 26,111 26,49" fill="#1e1b4b" fillOpacity="0.55" stroke="#a5b4fc" strokeWidth="2.5" />
+        <polygon points="80,34 118,56 118,104 80,126 42,104 42,56" fill="#312e81" fillOpacity="0.55" stroke="#38bdf8" strokeWidth="2" />
+        {/* 8 Octet nodes */}
+        {[0, 45, 90, 135, 180, 225, 270, 315].map((deg, idx) => (
+          <circle
+            key={idx}
+            cx={80 + 54 * Math.cos((deg * Math.PI) / 180)}
+            cy={80 + 54 * Math.sin((deg * Math.PI) / 180)}
+            r="3.2"
+            fill="#e0e7ff"
+          />
+        ))}
+        <circle cx="80" cy="80" r="22" fill="#0f172a" stroke="#c4b5fd" strokeWidth="2.5" />
+        <text x="80" y="85" textAnchor="middle" fill="#e0f2fe" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // D. Halogen Electronegativity Vortex + Lightning
+  if (isHalogen) {
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id={`${uid}_hal`} cx="50%" cy="50%" r="55%">
+            <stop offset="0%" stopColor="#4ade80" stopOpacity="0.75" />
+            <stop offset="60%" stopColor="#14532d" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="#020617" />
+          </radialGradient>
+        </defs>
+        <circle cx="80" cy="80" r="70" fill={`url(#${uid}_hal)`} />
+        <path d="M26 105 Q55 60 80 80 T134 55" stroke="#86efac" strokeWidth="4" opacity="0.55" strokeLinecap="round" />
+        {/* Jagged electronegativity lightning */}
+        <polyline points="32,38 64,62 56,74 88,92 126,120" stroke="#bef264" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        <polyline points="128,36 96,64 104,76 72,96 34,122" stroke="#34d399" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />
+        {/* 7 valence electrons */}
+        {[0, 51, 102, 154, 205, 257, 308].map((deg, idx) => (
+          <circle
+            key={idx}
+            cx={80 + 52 * Math.cos(((deg + rotDeg) * Math.PI) / 180)}
+            cy={80 + 52 * Math.sin(((deg + rotDeg) * Math.PI) / 180)}
+            r="3.6"
+            fill="#a3e635"
+            stroke="#052e16"
+            strokeWidth="1"
+          />
+        ))}
+        <polygon points="80,48 108,80 80,112 52,80" fill="#052e16" stroke="#a3e635" strokeWidth="2.5" />
+        <text x="80" y="85" textAnchor="middle" fill="#ecfccb" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // E. Strong Acid / Corrosive Alchemical Flask
+  if (isStrongAcid) {
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id={`${uid}_acd`} cx="50%" cy="55%" r="55%">
+            <stop offset="0%" stopColor="#a855f7" stopOpacity="0.8" />
+            <stop offset="55%" stopColor="#3b0764" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#020617" />
+          </radialGradient>
+        </defs>
+        <circle cx="80" cy="80" r="70" fill={`url(#${uid}_acd)`} />
+        {/* Flask silhouette */}
+        <path
+          d="M66 28 L94 28 L94 52 L122 114 A14 14 0 0 1 109 134 L51 134 A14 14 0 0 1 38 114 L66 52 Z"
+          fill="#1e1035"
+          stroke="#d8b4fe"
+          strokeWidth="2.5"
+        />
+        {/* Bubbling corrosive neon solution */}
+        <path d="M46 102 Q80 92 114 102 L117 115 A10 10 0 0 1 107 128 L53 128 A10 10 0 0 1 43 115 Z" fill="#a3e635" fillOpacity="0.78" />
+        <circle cx="66" cy="112" r="4" fill="#ecfccb" />
+        <circle cx="86" cy="106" r="3" fill="#ecfccb" />
+        <circle cx="98" cy="117" r="2.5" fill="#ecfccb" />
+        <circle cx="76" cy="84" r="3" fill="#c084fc" opacity="0.85" />
+        {/* Formula badge */}
+        <rect x="44" y="64" width="72" height="24" rx="6" fill="#090d16" fillOpacity="0.92" stroke="#a3e635" strokeWidth="1.5" />
+        <text x="80" y="80" textAnchor="middle" fill="#f7fee7" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // F. Strong Base / Hydroxide Crystalline Prism
+  if (isStrongBase) {
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id={`${uid}_bas`} cx="50%" cy="50%" r="55%">
+            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.85" />
+            <stop offset="55%" stopColor="#1e3a8a" stopOpacity="0.45" />
+            <stop offset="100%" stopColor="#020617" />
+          </radialGradient>
+        </defs>
+        <circle cx="80" cy="80" r="70" fill={`url(#${uid}_bas)`} />
+        <circle cx="80" cy="80" r="56" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="5 4" />
+        <polygon points="80,22 126,64 108,130 52,130 34,64" fill="#0c4a6e" fillOpacity="0.6" stroke="#7dd3fc" strokeWidth="2.5" />
+        <line x1="80" y1="22" x2="80" y2="130" stroke="#bae6fd" strokeWidth="1.2" opacity="0.55" />
+        <line x1="34" y1="64" x2="126" y2="64" stroke="#bae6fd" strokeWidth="1.2" opacity="0.55" />
+        <rect x="40" y="68" width="80" height="26" rx="7" fill="#020617" fillOpacity="0.9" stroke="#38bdf8" strokeWidth="1.5" />
+        <text x="80" y="85" textAnchor="middle" fill="#e0f2fe" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // G. Organic / Hydrocarbon Molecular Ring & Covalent Lattice
+  if (isOrganic) {
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id={`${uid}_org`} cx="50%" cy="50%" r="55%">
+            <stop offset="0%" stopColor="#d946ef" stopOpacity="0.7" />
+            <stop offset="55%" stopColor="#4c1d95" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="#020617" />
+          </radialGradient>
+        </defs>
+        <circle cx="80" cy="80" r="70" fill={`url(#${uid}_org)`} />
+        {/* Aromatic hexagonal benzene skeleton */}
+        <polygon points="80,30 123,55 123,105 80,130 37,105 37,55" fill="#1e1b4b" fillOpacity="0.65" stroke="#e879f9" strokeWidth="3" />
+        <circle cx="80" cy="80" r="28" stroke="#f0abfc" strokeWidth="2" strokeDasharray="6 4" />
+        {[
+          [80, 30],
+          [123, 55],
+          [123, 105],
+          [80, 130],
+          [37, 105],
+          [37, 55],
+        ].map(([x, y], idx) => (
+          <circle key={idx} cx={x} cy={y} r="5.5" fill="#f5d0fe" stroke="#701a75" strokeWidth="1.5" />
+        ))}
+        <rect x="46" y="68" width="68" height="24" rx="6" fill="#090d16" stroke="#e879f9" strokeWidth="1.5" />
+        <text x="80" y="84" textAnchor="middle" fill="#fdf4ff" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // H. Alkali / Pyro Molten Core & Flame Cracks
+  if (isAlkali) {
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id={`${uid}_alk`} cx="50%" cy="50%" r="55%">
+            <stop offset="0%" stopColor="#fde047" stopOpacity="0.92" />
+            <stop offset="48%" stopColor="#ea580c" stopOpacity="0.58" />
+            <stop offset="100%" stopColor="#09070c" />
+          </radialGradient>
+        </defs>
+        <circle cx="80" cy="80" r="70" fill={`url(#${uid}_alk)`} />
+        {/* Flame shards */}
+        <path d="M80 18 L96 48 L128 38 L112 72 L138 96 L102 104 L92 140 L80 118 L68 140 L58 104 L22 96 L48 72 L32 38 L64 48 Z" fill="#431407" fillOpacity="0.72" stroke="#fb923c" strokeWidth="2.2" />
+        {/* Molten silver-gold core */}
+        <circle cx="80" cy="80" r="24" fill="#1c1917" stroke="#fde047" strokeWidth="2.5" />
+        <path d="M62 66 L74 78 L66 92" stroke="#f97316" strokeWidth="2" strokeLinecap="round" />
+        <path d="M98 66 L86 78 L94 92" stroke="#f97316" strokeWidth="2" strokeLinecap="round" />
+        <text x="80" y="85" textAnchor="middle" fill="#fef08a" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // I. Transition Metal & Alloy Forged Armor Shield
+  if (isTransitionMetal) {
+    return (
+      <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id={`${uid}_met`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#f1f5f9" />
+            <stop offset="45%" stopColor="#94a3b8" />
+            <stop offset="100%" stopColor="#1e293b" />
+          </linearGradient>
+        </defs>
+        <circle cx="80" cy="80" r="70" fill="#0f172a" />
+        {/* Metallic aura rings */}
+        <circle cx="80" cy="80" r="60" stroke="#38bdf8" strokeWidth="1.5" strokeDasharray="8 4" opacity="0.55" />
+        {/* Forged crest shield */}
+        <path d="M80 22 L126 42 L118 102 L80 138 L42 102 L34 42 Z" fill={`url(#${uid}_met)`} stroke="#e2e8f0" strokeWidth="2.5" />
+        <path d="M80 34 L112 49 L106 96 L80 124 L54 96 L48 49 Z" fill="#0f172a" stroke="#38bdf8" strokeWidth="1.5" />
+        {/* Specular cross sheen */}
+        <line x1="56" y1="54" x2="104" y2="104" stroke="#bae6fd" strokeWidth="1.5" opacity="0.4" />
+        <line x1="104" y1="54" x2="56" y2="104" stroke="#bae6fd" strokeWidth="1.5" opacity="0.4" />
+        <text x="80" y="85" textAnchor="middle" fill="#f8fafc" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+          {displayLabel}
+        </text>
+      </svg>
+    );
+  }
+
+  // J. Ionic Crystal / Compound 3D Faceted Cluster (Fallback for Salts, Oxides, Water/Gas Molecules)
+  const accentPalette = ['#38bdf8', '#2dd4bf', '#fbbf24', '#c084fc', '#f472b6'];
+  const primaryAccent = accentPalette[hAbs % accentPalette.length];
+  const secondaryAccent = accentPalette[(hAbs + 2) % accentPalette.length];
+
   return (
     <svg viewBox="0 0 160 160" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
-      <circle cx="80" cy="80" r="65" fill="#0f172a" />
-      {/* Dynamic orbital tracks */}
-      <ellipse cx="80" cy="80" rx="55" ry="20" stroke="#00f0ff" strokeWidth="1.5" opacity="0.6" transform="rotate(-30 80 80)" />
-      <ellipse cx="80" cy="80" rx="55" ry="20" stroke="#00f0ff" strokeWidth="1.5" opacity="0.6" transform="rotate(30 80 80)" />
-      <ellipse cx="80" cy="80" rx="55" ry="20" stroke="#00f0ff" strokeWidth="1.5" opacity="0.6" transform="rotate(90 80 80)" />
-      {/* Central Atomic Nucleus */}
-      <circle cx="80" cy="80" r="16" fill="url(#coreGrad)" stroke="#38bdf8" strokeWidth="2" />
       <defs>
-        <radialGradient id="coreGrad" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#38bdf8" />
-          <stop offset="100%" stopColor="#0369a1" />
+        <radialGradient id={`${uid}_crys`} cx="50%" cy="50%" r="55%">
+          <stop offset="0%" stopColor={primaryAccent} stopOpacity="0.7" />
+          <stop offset="65%" stopColor="#0f172a" stopOpacity="0.88" />
+          <stop offset="100%" stopColor="#020617" />
         </radialGradient>
       </defs>
-      <text x="80" y="85" textAnchor="middle" fill="#fff" fontSize="12" fontWeight="900" fontFamily="monospace">
-        {chemicalFormula || '⚛'}
+      <circle cx="80" cy="80" r="70" fill={`url(#${uid}_crys)`} />
+      {/* Faceted 3D Crystal Spires */}
+      <g transform={`rotate(${Math.round(rotDeg / 2)} 80 80)`}>
+        <polygon points="80,22 106,68 80,136 54,68" fill={primaryAccent} fillOpacity="0.28" stroke={primaryAccent} strokeWidth="2" />
+        <polygon points="44,54 72,78 58,122 30,90" fill={secondaryAccent} fillOpacity="0.24" stroke={secondaryAccent} strokeWidth="1.8" />
+        <polygon points="116,54 130,90 102,122 88,78" fill={secondaryAccent} fillOpacity="0.24" stroke={secondaryAccent} strokeWidth="1.8" />
+      </g>
+      <rect x="38" y="68" width="84" height="26" rx="7" fill="#020617" fillOpacity="0.92" stroke={primaryAccent} strokeWidth="1.8" />
+      <text x="80" y="85" textAnchor="middle" fill="#f8fafc" fontSize={labelFontSize} fontWeight="900" fontFamily="monospace">
+        {displayLabel}
       </text>
     </svg>
   );

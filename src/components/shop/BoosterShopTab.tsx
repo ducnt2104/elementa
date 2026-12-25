@@ -10,6 +10,7 @@
 import React, { useState, useMemo } from 'react';
 import { PlayerProfile } from '../../domain/types';
 import { PLAYABLE_CARDS } from '../../data/playableCardsData';
+import { getCanonicalPlayableCards, resolveCanonicalCardId } from '../../domain/cardDeduplication';
 import { PlayableCardDef, CardRarity } from '../../domain/cardGameTypes';
 import { ChemicalCardView } from '../cards/ChemicalCardView';
 import { sound } from '../../audio/soundEngine';
@@ -879,26 +880,32 @@ export function executeBoosterPackRoll(
     };
   }
 
+  const canonicalPool = getCanonicalPlayableCards();
   const allRolled: PlayableCardDef[] = [];
   const numPacks = count === 1 ? 1 : 10;
   for (let p = 0; p < numPacks; p++) {
-    allRolled.push(...rollBoosterPack(subPack, PLAYABLE_CARDS, p === 9 ? 9 : 0));
+    allRolled.push(...rollBoosterPack(subPack, canonicalPool, p === 9 ? 9 : 0));
   }
 
   const nextCollection = { ...(profile.cardCollection || {}) };
   let totalAtmGained = 0;
+  const newCardIndices: number[] = [];
   const duplicateIndices: number[] = [];
   const duplicateAtmByIndex: Record<number, number> = {};
 
   allRolled.forEach((card, idx) => {
-    const existing = nextCollection[card.id] || 0;
+    const cid = resolveCanonicalCardId(card.id);
+    const existing = nextCollection[cid] || 0;
+    if (existing === 0) {
+      newCardIndices.push(idx);
+    }
     if (existing >= 3) {
       const yieldAtm = SHARDS_PER_DUPLICATE_RARITY[card.rarity] || 4;
       totalAtmGained += yieldAtm;
       duplicateIndices.push(idx);
       duplicateAtmByIndex[idx] = yieldAtm;
     } else {
-      nextCollection[card.id] = existing + 1;
+      nextCollection[cid] = existing + 1;
     }
   });
 
@@ -910,6 +917,7 @@ export function executeBoosterPackRoll(
     pullCount: count,
     costElc: cost,
     cards: allRolled,
+    newCardIndices,
     duplicateIndices,
     duplicateAtmByIndex,
     totalAtmGained,

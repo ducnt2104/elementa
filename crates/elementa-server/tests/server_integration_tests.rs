@@ -2589,3 +2589,101 @@ async fn test_css_static_guard_and_one_time_tutorial_persistence() {
 
     let _ = std::fs::remove_dir_all(dist);
 }
+
+#[tokio::test]
+async fn test_purge_legacy_admin_example_and_extended_shop_purchases() {
+    // 1. Even if ADMIN_BOOTSTRAP_EMAIL is set to admin@example.com, bootstrap refuses to create it
+    let (app, state, dist) = setup_test_app(
+        Some("admin@example.com"),
+        Some("LegacyPass123!"),
+    )
+    .await;
+
+    assert!(
+        state
+            .store
+            .get_user_by_email("admin@example.com")
+            .await
+            .unwrap()
+            .is_none(),
+        "bootstrap must refuse to create admin@example.com"
+    );
+
+    // 2. If a legacy DB already has admin@example or admin@example.com, purge_legacy_demo_accounts deletes both
+    let legacy_1 = elementa_server::models::UserRecord::new_player(
+        "admin@example".to_string(),
+        "Legacy Admin 1".to_string(),
+        "hash".to_string(),
+        elementa_server::models::UserRole::Admin,
+    );
+    state.store.create_user(&legacy_1).await.unwrap();
+
+    let legacy_2 = elementa_server::models::UserRecord::new_player(
+        "admin@example.com".to_string(),
+        "Legacy Admin 2".to_string(),
+        "hash".to_string(),
+        elementa_server::models::UserRole::Admin,
+    );
+    state.store.create_user(&legacy_2).await.unwrap();
+
+    let purged = elementa_server::auth::purge_legacy_demo_accounts(state.store.as_ref())
+        .await
+        .unwrap();
+    assert_eq!(purged, 2, "must purge both admin@example and admin@example.com");
+    assert!(state.store.get_user_by_email("admin@example").await.unwrap().is_none());
+    assert!(state.store.get_user_by_email("admin@example.com").await.unwrap().is_none());
+
+    // 3. Financial atomic integer integrity: user with 87,685 ELC buys Prebuilt Deck (850 ELC) & Skin (1,400 ELC)
+    let (token, user_id) =
+        register_user(&app, "alchemist87k@elementa.lab", "StrongPass123!", "Alchemist").await;
+    let mut rich_user = state.store.get_user_by_id(&user_id).await.unwrap().unwrap();
+    rich_user.elc = 87_685;
+    rich_user.atm = 16_200;
+    state.store.update_user(&rich_user).await.unwrap();
+
+    let (deck_st, deck_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/v4/shop/buy",
+        Some(&token),
+        Some(json!({
+            "item_id": "deck_kim_loai_kiem",
+            "quantity": 1,
+            "price": 850,
+            "currency": "ELC",
+            "name_vi": "Bộ Bài Kim Loại Kiềm Bùng Nổ"
+        })),
+    )
+    .await;
+    assert_eq!(deck_st, StatusCode::OK, "expected 200 buying deck, got {deck_body}");
+    assert_eq!(deck_body["user"]["elc"], 86_835);
+    let owned_after_deck = deck_body["user"]["owned_items"].as_array().unwrap();
+    assert!(
+        owned_after_deck.iter().any(|v| v == "deck_kim_loai_kiem"),
+        "deck_kim_loai_kiem must be persisted in owned_items"
+    );
+
+    let (skin_st, skin_body) = send_json(
+        &app,
+        Method::POST,
+        "/api/v4/shop/buy",
+        Some(&token),
+        Some(json!({
+            "item_id": "skin_na_plasma",
+            "quantity": 1,
+            "price": 1400,
+            "currency": "ELC",
+            "name_vi": "Natri Lõi Plasma"
+        })),
+    )
+    .await;
+    assert_eq!(skin_st, StatusCode::OK, "expected 200 buying skin, got {skin_body}");
+    assert_eq!(skin_body["user"]["elc"], 85_435);
+    let owned_after_skin = skin_body["user"]["owned_items"].as_array().unwrap();
+    assert!(
+        owned_after_skin.iter().any(|v| v == "skin_na_plasma"),
+        "skin_na_plasma must be persisted in owned_items"
+    );
+
+    let _ = std::fs::remove_dir_all(dist);
+}

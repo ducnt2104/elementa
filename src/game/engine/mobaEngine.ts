@@ -25,6 +25,8 @@ import {
 } from '../types';
 import { HEROES_CATALOG } from '../data/heroesData';
 import { CHEMICAL_ITEMS_CATALOG } from '../data/itemsData';
+
+export type MobaEngineSnapshot = Record<string, unknown>;
 import {
   MAP_CONFIG,
   LANE_WAYPOINTS,
@@ -3124,6 +3126,12 @@ export class MobaEngine {
         isDead: h.isDead,
         respawnTimer: h.respawnTimer,
         kda: { ...h.kda },
+        skillCooldowns: {
+          q: h.skills.q.currentCooldown,
+          w: h.skills.w.currentCooldown,
+          e: h.skills.e.currentCooldown,
+          r: h.skills.r.currentCooldown,
+        },
         itemIds: h.items.map(i => i.id),
       })),
       turrets: this.turrets.map(t => ({
@@ -3169,6 +3177,12 @@ export class MobaEngine {
           target.isDead = Boolean(savedHero.isDead);
           target.respawnTimer = Number(savedHero.respawnTimer || 0);
           if (savedHero.kda) target.kda = { ...target.kda, ...savedHero.kda };
+          if (savedHero.skillCooldowns) {
+            target.skills.q.currentCooldown = Number(savedHero.skillCooldowns.q || 0);
+            target.skills.w.currentCooldown = Number(savedHero.skillCooldowns.w || 0);
+            target.skills.e.currentCooldown = Number(savedHero.skillCooldowns.e || 0);
+            target.skills.r.currentCooldown = Number(savedHero.skillCooldowns.r || 0);
+          }
           if (Array.isArray(savedHero.itemIds)) {
             target.items = savedHero.itemIds
               .map((iid: string) => CHEMICAL_ITEMS_CATALOG.find(item => item.id === iid))

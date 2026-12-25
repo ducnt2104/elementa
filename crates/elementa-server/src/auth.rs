@@ -201,8 +201,23 @@ impl FromRequestParts<AppState> for AdminUser {
     }
 }
 
+const PURGED_LEGACY_DEMO_EMAILS: [&str; 2] = ["admin@example", "admin@example.com"];
+
+/// Idempotent startup cleanup removing forbidden legacy demo accounts (`admin@example`, `admin@example.com`).
+pub async fn purge_legacy_demo_accounts(store: &dyn StorageBackend) -> AppResult<u64> {
+    let mut removed = 0u64;
+    for email in PURGED_LEGACY_DEMO_EMAILS {
+        if store.delete_user_by_email(email).await? {
+            removed += 1;
+            tracing::warn!(email = %email, "Purged legacy demo account from users collection");
+        }
+    }
+    Ok(removed)
+}
+
 /// Super Admin Bootstrap on server startup:
 /// Reads `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_NAME`.
+/// - Refuses forbidden placeholder/demo emails (`admin@example`, `admin@example.com`).
 /// - If user does not exist -> creates with `role: super_admin` + Argon2id password hash.
 /// - If user exists -> guarantees `role == super_admin`.
 ///
@@ -215,7 +230,10 @@ pub async fn bootstrap_super_admin(
         return Ok(());
     };
     let email = email.trim().to_lowercase();
-    if email.is_empty() {
+    if email.is_empty() || PURGED_LEGACY_DEMO_EMAILS.contains(&email.as_str()) {
+        if !email.is_empty() {
+            tracing::warn!(email = %email, "Refusing to bootstrap forbidden demo email");
+        }
         return Ok(());
     }
 

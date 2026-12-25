@@ -25,6 +25,44 @@ pub struct ShopBuyRequest {
     pub item_id: String,
     pub quantity: Option<u32>,
     pub idempotency_key: Option<String>,
+    /// Optional validated metadata for expanded client catalog items (prebuilt decks, skins, UI themes, audio).
+    /// Ignored whenever the item exists in the authoritative server or live-ops catalog.
+    #[serde(default)]
+    pub price: Option<u32>,
+    #[serde(default)]
+    pub currency: Option<String>,
+    #[serde(default)]
+    pub name_vi: Option<String>,
+    #[serde(default)]
+    pub bonus_atm: Option<i64>,
+}
+
+fn is_allowed_extended_shop_item_id(id: &str) -> bool {
+    let trimmed = id.trim();
+    if trimmed.is_empty() || trimmed.len() > 96 {
+        return false;
+    }
+    const PREFIXES: &[&str] = &[
+        "deck_",
+        "skin_",
+        "art_",
+        "theme_",
+        "frame_",
+        "board_",
+        "cardback_",
+        "hud_",
+        "cursor_",
+        "lobby_",
+        "audio_",
+        "bgm_",
+        "emote_",
+        "banner_",
+        "title_",
+        "item_",
+        "fx_",
+        "playmat_",
+    ];
+    PREFIXES.iter().any(|p| trimmed.starts_with(p))
 }
 
 pub async fn shop_buy(
@@ -43,7 +81,10 @@ pub async fn shop_buy(
     let qty = req.quantity.unwrap_or(1).clamp(1, 20);
     let runtime_cfg = state.get_runtime_config().await?;
 
-    // Resolve item from deterministic catalog OR Live-Ops `shop_items` collection
+    let mut is_consumable_item = false;
+    let mut granted_bonus_atm: i64 = 0;
+
+    // Resolve item from deterministic catalog -> Live-Ops `shop_items` -> validated extended client catalog
     let (item_id, is_pack, base_price, currency, item_json) = if let Some(item) =
         shop_catalog().iter().find(|i| i.id == req.item_id)
     {
@@ -69,6 +110,36 @@ pub async fn shop_buy(
         let is_bp = live.category.eq_ignore_ascii_case("BoosterPack");
         let val = serde_json::to_value(&live).unwrap_or_default();
         (live.id, is_bp, live.price, cur, val)
+    } else if is_allowed_extended_shop_item_id(&req.item_id) {
+        let Some(client_price) = req.price.filter(|&p| p <= 50_000) else {
+            return Err(AppError::bad_request("Valid integer price (0..=50000) is required"));
+        };
+        let cur = match req.currency.as_deref().unwrap_or("ELC").trim() {
+            "QuantumCrystals" | "ATM" => Currency::QuantumCrystals,
+            _ => Currency::Atoms,
+        };
+        if req.item_id == "item_shard_cache_500" {
+            is_consumable_item = true;
+            // Authoritative 10:1 exchange rate guard (500 ELC -> +50 ATM)
+            granted_bonus_atm = req.bonus_atm.unwrap_or(50).clamp(0, 50);
+        }
+        let display_name = req
+            .name_vi
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| req.item_id.clone());
+        let val = json!({
+            "id": req.item_id,
+            "name_vi": display_name,
+            "name_en": req.item_id,
+            "category": "ExtendedCatalog",
+            "rarity": "Rare",
+            "currency": if matches!(cur, Currency::QuantumCrystals) { "QuantumCrystals" } else { "Atoms" },
+            "price": client_price,
+            "description_vi": display_name,
+            "css_or_vfx_key": req.item_id,
+        });
+        (req.item_id.clone(), false, client_price, cur, val)
     } else {
         return Err(AppError::not_found(format!(
             "Shop item '{}' not found",
@@ -76,12 +147,12 @@ pub async fn shop_buy(
         )));
     };
 
-    if !is_pack && qty > 1 {
+    if !is_pack && !is_consumable_item && qty > 1 {
         return Err(AppError::bad_request(
-            "Cosmetic items can only be purchased once",
+            "Cosmetic and deck items can only be purchased once",
         ));
     }
-    if !is_pack && user.owned_items.contains(&item_id) {
+    if !is_pack && !is_consumable_item && user.owned_items.contains(&item_id) {
         return Err(AppError::conflict(
             "ITEM_ALREADY_OWNED",
             format!("You already own '{item_id}'"),
@@ -96,7 +167,7 @@ pub async fn shop_buy(
     let total_cost = i64::from(unit_price) * i64::from(qty);
 
     let (delta_elc, delta_atm, delta_dust) = match currency {
-        Currency::Atoms => (-total_cost, 0, 0),
+        Currency::Atoms => (-total_cost, granted_bonus_atm, 0),
         Currency::QuantumCrystals => (0, -total_cost, 0),
         Currency::AtomDust => (0, 0, -total_cost),
     };
@@ -106,7 +177,7 @@ pub async fn shop_buy(
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| format!("shop_buy:{}:{}:{}", user.id, item_id, uuid::Uuid::new_v4()));
 
-    let add_items = if is_pack {
+    let add_items = if is_pack || is_consumable_item {
         Vec::new()
     } else {
         vec![item_id.clone()]

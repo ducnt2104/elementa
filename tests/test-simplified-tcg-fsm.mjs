@@ -30,10 +30,11 @@ assert.strictEqual(state.reactionsTriggeredCount, 1);
 assert.ok(state.triggeredEquations.length >= 1);
 
 // Summon an affordable card
-const playable = state.player.hand.find((c) => c.cost <= state.player.energy);
+const prevBoardCount = state.player.board.length;
+const playable = state.player.hand.find((c) => !c.isConditionCard && c.cost <= state.player.energy);
 assert.ok(playable, 'Should have an affordable card to summon');
 state = summonPlayerCard(state, playable.uid);
-assert.strictEqual(state.player.board.length, 1);
+assert.strictEqual(state.player.board.length, prevBoardCount + 1);
 
 // Attack directly (enemy board empty on turn 1)
 const attacker = state.player.board[0];

@@ -288,14 +288,37 @@ export class MobaRenderer {
     if (!this.terrainCacheCtx) return;
     const tctx = this.terrainCacheCtx;
 
-    // 1. Deep Celestial Rift Floor: Rich Obsidian with hexagonal micro-tiles
-    tctx.fillStyle = '#060a14';
+    // 1. Lush Bioluminescent Arena Highland (Liên Quân x Genshin Inspired Emerald-Jade Biome)
+    const groundGrad = tctx.createLinearGradient(0, MAP_CONFIG.HEIGHT, MAP_CONFIG.WIDTH, 0);
+    groundGrad.addColorStop(0, '#0a2028');
+    groundGrad.addColorStop(0.5, '#0d2a24');
+    groundGrad.addColorStop(1, '#1d1424');
+    tctx.fillStyle = groundGrad;
     tctx.fillRect(0, 0, MAP_CONFIG.WIDTH, MAP_CONFIG.HEIGHT);
 
-    // Subtle Hexagonal Tile Grid
-    tctx.strokeStyle = '#0e172a';
+    // Organic Moss & Stone Meadow Patches (replaces stark flat black background)
+    const meadowSpots = [
+      { x: 520, y: 1200, r: 280, c: 'rgba(16, 185, 129, 0.09)' },
+      { x: 1180, y: 600, r: 300, c: 'rgba(52, 211, 153, 0.08)' },
+      { x: 1840, y: 1220, r: 280, c: 'rgba(20, 184, 166, 0.09)' },
+      { x: 1220, y: 1800, r: 300, c: 'rgba(16, 185, 129, 0.09)' },
+      { x: 640, y: 660, r: 240, c: 'rgba(6, 182, 212, 0.07)' },
+      { x: 1740, y: 1740, r: 240, c: 'rgba(244, 63, 94, 0.06)' },
+    ];
+    for (const s of meadowSpots) {
+      const mg = tctx.createRadialGradient(s.x, s.y, 10, s.x, s.y, s.r);
+      mg.addColorStop(0, s.c);
+      mg.addColorStop(1, 'rgba(0,0,0,0)');
+      tctx.fillStyle = mg;
+      tctx.beginPath();
+      tctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      tctx.fill();
+    }
+
+    // Subtle Hexagonal Runic Tile Grid
+    tctx.strokeStyle = 'rgba(56, 189, 248, 0.065)';
     tctx.lineWidth = 1;
-    const hexRadius = 40;
+    const hexRadius = 46;
     const rowHeight = hexRadius * 1.5;
     const colWidth = Math.sqrt(3) * hexRadius;
 
@@ -317,43 +340,66 @@ export class MobaRenderer {
       }
     }
 
-    // 2. Wide Lane Pavements (Đường Lát Đá Chạy Dọc Làn)
+    // 2. Sculpted Energy-Tiled Lane Pavements with Luminous Trims
     const drawPavedPath = (pts: Vector2D[], width: number) => {
-      // Outer stone border
       tctx.save();
       tctx.beginPath();
       pts.forEach((pt, idx) => {
         if (idx === 0) tctx.moveTo(pt.x, pt.y);
         else tctx.lineTo(pt.x, pt.y);
       });
-      tctx.strokeStyle = '#1e293b';
-      tctx.lineWidth = width + 28;
+      // Outer mossy stone embankment
+      tctx.strokeStyle = '#1b3536';
+      tctx.lineWidth = width + 36;
       tctx.lineCap = 'round';
       tctx.lineJoin = 'round';
       tctx.stroke();
 
-      // Inner flagstone path
-      tctx.strokeStyle = '#0f172a';
+      // Luminous energy curb rim
+      tctx.strokeStyle = 'rgba(56, 189, 248, 0.32)';
+      tctx.lineWidth = width + 8;
+      tctx.stroke();
+
+      // Sculpted slate-sandstone flagstone lane deck
+      tctx.strokeStyle = '#1e2f3d';
       tctx.lineWidth = width;
       tctx.stroke();
 
-      // Fine stone curbs
-      tctx.strokeStyle = '#334155';
+      // Inner paved center inlay
+      tctx.strokeStyle = '#253949';
+      tctx.lineWidth = Math.max(24, width - 36);
+      tctx.stroke();
+
+      // Flagstone cross-joint lines
+      tctx.strokeStyle = 'rgba(148, 163, 184, 0.16)';
       tctx.lineWidth = 2;
+      tctx.setLineDash([8, 28]);
       tctx.stroke();
       tctx.restore();
     };
 
     // Mid Lane
-    drawPavedPath([{ x: 260, y: 2140 }, { x: 2140, y: 260 }], 150);
+    drawPavedPath([{ x: 260, y: 2140 }, { x: 2140, y: 260 }], 154);
     // Top Lane
-    drawPavedPath([{ x: 260, y: 2140 }, { x: 340, y: 340 }, { x: 2140, y: 260 }], 140);
+    drawPavedPath([{ x: 260, y: 2140 }, { x: 340, y: 340 }, { x: 2140, y: 260 }], 144);
     // Bot Lane
-    drawPavedPath([{ x: 260, y: 2140 }, { x: 2060, y: 2060 }, { x: 2140, y: 260 }], 140);
+    drawPavedPath([{ x: 260, y: 2140 }, { x: 2060, y: 2060 }, { x: 2140, y: 260 }], 144);
 
-    // 3. Diagonal River Trench (Thung Lũng Sông Ion H₂O)
-    // Deep underwater bed gradient
+    // 3. Conductive Solvent River (Turquoise Ion Stream + Warm Sand/Stone Riverbanks)
     tctx.save();
+    // Outer riverbank shoreline
+    tctx.beginPath();
+    tctx.moveTo(MAP_CONFIG.WIDTH, 0);
+    tctx.lineTo(MAP_CONFIG.WIDTH - 178, 0);
+    tctx.lineTo(0, MAP_CONFIG.HEIGHT - 178);
+    tctx.lineTo(0, MAP_CONFIG.HEIGHT);
+    tctx.lineTo(178, MAP_CONFIG.HEIGHT);
+    tctx.lineTo(MAP_CONFIG.WIDTH, 178);
+    tctx.closePath();
+    tctx.fillStyle = 'rgba(120, 113, 108, 0.28)';
+    tctx.fill();
+
+    // Inner deep conductive turquoise river
     tctx.beginPath();
     tctx.moveTo(MAP_CONFIG.WIDTH, 0);
     tctx.lineTo(MAP_CONFIG.WIDTH - 150, 0);
@@ -364,15 +410,14 @@ export class MobaRenderer {
     tctx.closePath();
 
     const riverGrad = tctx.createLinearGradient(0, MAP_CONFIG.HEIGHT, MAP_CONFIG.WIDTH, 0);
-    riverGrad.addColorStop(0, '#042f2e');
-    riverGrad.addColorStop(0.5, '#083344');
-    riverGrad.addColorStop(1, '#042f2e');
+    riverGrad.addColorStop(0, '#0b5563');
+    riverGrad.addColorStop(0.5, '#0e7490');
+    riverGrad.addColorStop(1, '#0b5563');
     tctx.fillStyle = riverGrad;
     tctx.fill();
 
-    // River stone retaining walls
-    tctx.strokeStyle = 'rgba(14, 165, 233, 0.45)';
-    tctx.lineWidth = 6;
+    tctx.strokeStyle = 'rgba(103, 232, 249, 0.55)';
+    tctx.lineWidth = 5;
     tctx.stroke();
     tctx.restore();
 
@@ -498,6 +543,22 @@ export class MobaRenderer {
     this.camera = clampCameraToMap(
       nextX,
       nextY,
+      this.viewportWidth,
+      this.viewportHeight,
+      safeZoom,
+    );
+    this.updateViewBounds(80);
+  }
+
+  /**
+   * Pans the battlefield camera directly to a world coordinate (used by interactive Minimap scouting).
+   */
+  public panCameraToWorld(worldX: number, worldY: number): void {
+    this.cameraLocked = false;
+    const safeZoom = Math.max(MOBA_MIN_ZOOM, this.zoom || 1);
+    this.camera = clampCameraToMap(
+      worldX,
+      worldY,
       this.viewportWidth,
       this.viewportHeight,
       safeZoom,
@@ -638,9 +699,9 @@ export class MobaRenderer {
     // 8.75 Draw Enemy & Ally Skill Telegraph Warnings (Ground Range Circles / Arrows + Cast Bar)
     this.drawSkillTelegraphs(ctx, engine.activeTelegraphs, engine.heroes);
 
-    // 9. Draw Cores & Turrets
+    // 9. Draw Cores & Turrets (with live lock-on warning laser beams)
     this.drawCores(ctx, engine.cores);
-    this.drawTurrets(ctx, engine.turrets);
+    this.drawTurrets(ctx, engine.turrets, engine);
 
     // 10. Draw Neutral Monsters (Acid Lizard, Crystal Golem, Catalyst Guardian)
     this.drawMonsters(ctx, engine.monsters, engine.playerHero, engine);
@@ -912,62 +973,114 @@ export class MobaRenderer {
   }
 
   drawObstacles(ctx: CanvasRenderingContext2D) {
-    MAP_OBSTACLES.forEach(obs => {
+    MAP_OBSTACLES.forEach((obs) => {
       // Viewport Culling: Skip obstacles completely outside camera bounds
       if (!this.isRectInViewport(obs.x, obs.y, obs.width, obs.height)) return;
 
+      const cx = obs.x + obs.width / 2;
+      const cy = obs.y + obs.height / 2;
+      const rx = obs.width / 2;
+      const ry = obs.height / 2;
+
       ctx.save();
-      // Contact ambient occlusion shadow
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-      ctx.fillRect(obs.x + 8, obs.y + 8, obs.width, obs.height);
+      // Ground ambient occlusion shadow (organic chamfered silhouette — zero flat gray boxes!)
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.58)';
+      ctx.beginPath();
+      ctx.roundRect(obs.x + 10, obs.y + 12, obs.width, obs.height, Math.min(24, rx * 0.45));
+      ctx.fill();
+
+      // Sculpted Multi-Faceted Rocky Outcrop Polygon
+      ctx.beginPath();
+      ctx.moveTo(obs.x + rx * 0.25, obs.y + 4);
+      ctx.lineTo(obs.x + obs.width - rx * 0.2, obs.y);
+      ctx.lineTo(obs.x + obs.width, obs.y + ry * 0.5);
+      ctx.lineTo(obs.x + obs.width - 6, obs.y + obs.height - ry * 0.25);
+      ctx.lineTo(obs.x + obs.width - rx * 0.35, obs.y + obs.height);
+      ctx.lineTo(obs.x + rx * 0.2, obs.y + obs.height - 4);
+      ctx.lineTo(obs.x, obs.y + obs.height - ry * 0.45);
+      ctx.lineTo(obs.x + 6, obs.y + ry * 0.35);
+      ctx.closePath();
 
       if (obs.type === 'CRYSTAL') {
-        // Glowing Emerald Barite Crystal Spire
         const grad = ctx.createLinearGradient(obs.x, obs.y, obs.x + obs.width, obs.y + obs.height);
-        grad.addColorStop(0, '#065f46');
-        grad.addColorStop(0.5, '#059669');
+        grad.addColorStop(0, '#0f766e');
+        grad.addColorStop(0.5, '#065f46');
         grad.addColorStop(1, '#022c22');
-
         ctx.fillStyle = grad;
+        ctx.fill();
         ctx.strokeStyle = '#34d399';
         ctx.lineWidth = 3;
-        ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
-        ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
-
-        // Crystal facet lines
-        ctx.strokeStyle = 'rgba(52, 211, 153, 0.4)';
-        ctx.beginPath();
-        ctx.moveTo(obs.x, obs.y);
-        ctx.lineTo(obs.x + obs.width, obs.y + obs.height);
-        ctx.moveTo(obs.x + obs.width, obs.y);
-        ctx.lineTo(obs.x, obs.y + obs.height);
         ctx.stroke();
+
+        // Luminous crystal spires on top
+        ctx.fillStyle = 'rgba(52, 211, 153, 0.5)';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - ry * 0.72);
+        ctx.lineTo(cx + rx * 0.38, cy);
+        ctx.lineTo(cx, cy + ry * 0.55);
+        ctx.lineTo(cx - rx * 0.38, cy);
+        ctx.closePath();
+        ctx.fill();
       } else if (obs.type === 'LAB_PILLAR') {
-        // High-Tech Industrial Pylon
-        ctx.fillStyle = '#1e293b';
-        ctx.strokeStyle = '#64748b';
-        ctx.lineWidth = 3;
-        ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
-        ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
-
-        // Core cyan light strip
-        ctx.fillStyle = '#00f0ff';
-        if (this.graphicsQuality !== 'PERFORMANCE') {
-          ctx.shadowColor = '#00f0ff';
-          ctx.shadowBlur = 8;
-        }
-        ctx.fillRect(obs.x + obs.width / 2 - 2, obs.y + 4, 4, obs.height - 8);
-      } else {
-        // Dense Basalt Boulder
-        const rockGrad = ctx.createLinearGradient(obs.x, obs.y, obs.x, obs.y + obs.height);
-        rockGrad.addColorStop(0, '#334155');
-        rockGrad.addColorStop(1, '#0f172a');
-
-        ctx.fillStyle = rockGrad;
-        ctx.strokeStyle = '#475569';
+        const pylonGrad = ctx.createLinearGradient(obs.x, obs.y, obs.x + obs.width, obs.y + obs.height);
+        pylonGrad.addColorStop(0, '#334155');
+        pylonGrad.addColorStop(0.5, '#1e293b');
+        pylonGrad.addColorStop(1, '#0f172a');
+        ctx.fillStyle = pylonGrad;
+        ctx.fill();
+        ctx.strokeStyle = '#38bdf8';
         ctx.lineWidth = 2.5;
-        ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
-        ctx.strokeRect(obs.x, obs.y, obs.width, obs.height);
+        ctx.stroke();
+
+        // Glowing cyan energy rune conduit across pillar top
+        ctx.fillStyle = '#22d3ee';
+        if (this.graphicsQuality !== 'PERFORMANCE') {
+          ctx.shadowColor = '#22d3ee';
+          ctx.shadowBlur = 10;
+        }
+        ctx.beginPath();
+        ctx.roundRect(cx - rx * 0.45, cy - 5, rx * 0.9, 10, 5);
+        ctx.fill();
+      } else {
+        // Sculpted Moss-Crowned Cliff Boulder (replaces ugly plain gray rectangle!)
+        const rockGrad = ctx.createLinearGradient(obs.x, obs.y, obs.x, obs.y + obs.height);
+        rockGrad.addColorStop(0, '#4b5563');
+        rockGrad.addColorStop(0.45, '#334155');
+        rockGrad.addColorStop(1, '#1e293b');
+        ctx.fillStyle = rockGrad;
+        ctx.fill();
+        ctx.strokeStyle = '#64748b';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        // Inner beveled cliff plateau ridge
+        ctx.beginPath();
+        ctx.roundRect(
+          obs.x + rx * 0.22,
+          obs.y + ry * 0.2,
+          obs.width * 0.62,
+          obs.height * 0.54,
+          12,
+        );
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+        ctx.fill();
+
+        // Glowing emerald crystal cluster + moss accents (Liên Quân style)
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.45)';
+        ctx.beginPath();
+        ctx.arc(obs.x + rx * 0.42, obs.y + ry * 0.48, Math.min(20, ry * 0.42), 0, Math.PI * 2);
+        ctx.arc(obs.x + obs.width - rx * 0.38, obs.y + obs.height - ry * 0.42, Math.min(16, ry * 0.35), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cyan quartz crystal shard sticking out of boulder
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(cx + 8, cy - 16);
+        ctx.lineTo(cx + 20, cy + 2);
+        ctx.lineTo(cx + 6, cy + 10);
+        ctx.lineTo(cx - 4, cy - 2);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
     });
@@ -1115,7 +1228,7 @@ export class MobaRenderer {
     });
   }
 
-  drawTurrets(ctx: CanvasRenderingContext2D, turrets: TurretEntity[]) {
+  drawTurrets(ctx: CanvasRenderingContext2D, turrets: TurretEntity[], engine?: MobaEngine) {
     const time = Date.now() * 0.002;
 
     turrets.forEach(turret => {
@@ -1139,22 +1252,43 @@ export class MobaRenderer {
 
       const isBlue = turret.team === 'BLUE';
       const color = isBlue ? '#38bdf8' : '#f87171';
+      const lockedTarget =
+        turret.targetEntityId && engine ? engine.findEntityById(turret.targetEntityId) : null;
+      const isLockingPlayer =
+        Boolean(lockedTarget) &&
+        Boolean(engine?.playerHero) &&
+        lockedTarget?.id === engine?.playerHero.id &&
+        turret.team !== engine?.playerHero.team;
 
       ctx.save();
-      // True Sight & Attack Range Perimeter
+      // True Sight & Attack Range Perimeter (turns bright warning Crimson when locking Player Hero like Liên Quân!)
       ctx.beginPath();
       ctx.arc(turret.pos.x, turret.pos.y, turret.attackRange, 0, Math.PI * 2);
-      ctx.strokeStyle = isBlue ? 'rgba(56, 189, 248, 0.12)' : 'rgba(248, 113, 113, 0.12)';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
+      if (isLockingPlayer) {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.14)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.85)';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([12, 8]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        ctx.strokeStyle = isBlue ? 'rgba(56, 189, 248, 0.16)' : 'rgba(248, 113, 113, 0.22)';
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+      }
 
-      // Lock-On Laser Beam targeting an entity
-      if (turret.targetEntityId && turret.targetLaserProgress > 0) {
+      // Real Drawn Lock-On Laser Beam targeting locked unit
+      if (lockedTarget) {
         ctx.save();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 2 + turret.targetLaserProgress * 3;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 12;
+        ctx.strokeStyle = isLockingPlayer ? '#ff2a55' : color;
+        ctx.lineWidth = isLockingPlayer ? 3.5 : 2;
+        ctx.shadowColor = isLockingPlayer ? '#ff2a55' : color;
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.moveTo(turret.pos.x, turret.pos.y);
+        ctx.lineTo(lockedTarget.pos.x, lockedTarget.pos.y);
+        ctx.stroke();
         ctx.restore();
       }
 
@@ -1803,31 +1937,39 @@ export class MobaRenderer {
 
       ctx.save();
       const { x, y } = hero.pos;
+      const inBrush = Boolean(engine.getBrushAt(hero.pos));
+      // Liên Quân Stealth Opacity when hiding inside a brush!
+      if (inBrush && !isEnemy) {
+        ctx.globalAlpha = 0.56;
+      }
+
+      // Conductive River Footstep Ripple when standing in diagonal H2O solvent river
+      const distFromRiver = Math.abs(x + y - MAP_CONFIG.WIDTH) / Math.SQRT2;
+      if (distFromRiver < 110) {
+        const ripR = 26 + ((now * 0.03) % 20);
+        ctx.beginPath();
+        ctx.arc(x, y, ripR, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Ground Contact Drop Shadow
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(x, y + 18, 28, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
 
       // 1. Signature elemental orbital aura
       this.drawHeroSignatureAura(ctx, hero, now);
 
-      // 2. Heading Direction Arrow (Shows movement & facing direction)
+      // 2. Heading Direction Angle
       const moveAngle = hero.targetMovePos
         ? Math.atan2(hero.targetMovePos.y - y, hero.targetMovePos.x - x)
         : (hero.targetEntityId ? (() => {
             const tgt = engine.findEntityById(hero.targetEntityId);
-            return tgt ? Math.atan2(tgt.pos.y - y, tgt.pos.x - x) : 0;
-          })() : 0);
-
-      if (hero.targetMovePos || hero.targetEntityId) {
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(moveAngle);
-        ctx.beginPath();
-        ctx.moveTo(36, 0);
-        ctx.lineTo(26, -7);
-        ctx.lineTo(26, 7);
-        ctx.closePath();
-        ctx.fillStyle = isBlue ? '#00f0ff' : '#ff4d4d';
-        ctx.fill();
-        ctx.restore();
-      }
+            return tgt ? Math.atan2(tgt.pos.y - y, tgt.pos.x - x) : (isBlue ? -Math.PI / 4 : (3 * Math.PI) / 4);
+          })() : (isBlue ? -Math.PI / 4 : (3 * Math.PI) / 4));
 
       // 3. Player Feet Tactical Selection Ring
       if (isPlayer) {
@@ -1840,23 +1982,66 @@ export class MobaRenderer {
         ctx.setLineDash([]);
       }
 
-      // 4. Hero Armored Chassis (Multi-layered 3D Sphere)
+      // 4. Detailed Top-Down Armored Elemental Champion (Bang Bang x Liên Quân Style)
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(moveAngle);
+
+      // Elemental Weapon / Cannon extending forward
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = themeColor;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(x, y, 28, 0, Math.PI * 2);
-      ctx.fillStyle = themeColor;
-      ctx.shadowColor = themeColor;
-      ctx.shadowBlur = 18;
+      ctx.roundRect(14, -7, 24, 14, 4);
       ctx.fill();
-      ctx.strokeStyle = isBlue ? '#00f0ff' : '#ff4d4d';
-      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      // Glowing muzzle tip
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(36, 0, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Left & Right Armored Shoulder Pauldrons
+      ctx.fillStyle = isBlue ? '#0c4a6e' : '#7f1d1d';
+      ctx.strokeStyle = isBlue ? '#38bdf8' : '#f87171';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-18, -32, 26, 16, 7);
+      ctx.roundRect(-18, 16, 26, 16, 7);
+      ctx.fill();
       ctx.stroke();
 
-      // Inner Alchemical Armor Pauldrons
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
+      // Rear Elemental Cape / Thruster Fin
+      ctx.fillStyle = `${themeColor}aa`;
       ctx.beginPath();
-      ctx.arc(x, y, 20, 0, Math.PI * 2);
+      ctx.moveTo(-18, -12);
+      ctx.lineTo(-34, 0);
+      ctx.lineTo(-18, 12);
+      ctx.closePath();
+      ctx.fill();
+
+      // Central Armored Chest Core & Helm Chassis
+      const bodyGrad = ctx.createRadialGradient(-5, -5, 4, 0, 0, 26);
+      bodyGrad.addColorStop(0, '#ffffff');
+      bodyGrad.addColorStop(0.28, themeColor);
+      bodyGrad.addColorStop(1, '#090d16');
+      ctx.beginPath();
+      ctx.arc(0, 0, 25, 0, Math.PI * 2);
+      ctx.fillStyle = bodyGrad;
+      ctx.shadowColor = themeColor;
+      ctx.shadowBlur = 16;
+      ctx.fill();
+      ctx.strokeStyle = isBlue ? '#00f0ff' : '#ff4d4d';
+      ctx.lineWidth = 3;
       ctx.stroke();
+
+      // Directional Visor Highlight
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, -0.55, 0.55);
+      ctx.stroke();
+      ctx.restore();
 
       // Damage Flash Overlay (White flash on damage impact)
       if (hero.flashTime && hero.flashTime > 0) {
@@ -1864,17 +2049,41 @@ export class MobaRenderer {
         ctx.globalCompositeOperation = 'lighter';
         ctx.fillStyle = `rgba(255, 255, 255, ${(hero.flashTime / 0.08) * 0.85})`;
         ctx.beginPath();
-        ctx.arc(x, y, 29, 0, Math.PI * 2);
+        ctx.arc(x, y, 30, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
 
-      // Element Symbol in center
+      // Crisp Element Symbol Badge in Center
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 18px monospace';
+      ctx.font = 'bold 16px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.shadowColor = '#020617';
+      ctx.shadowBlur = 6;
       ctx.fillText(hero.definition.symbol, x, y);
+      ctx.shadowBlur = 0;
+
+      // Elemental Aura Indicator Pill above head (Part E Value-Add — shows active reaction primes!)
+      const activeAuras: string[] = [];
+      if (distFromRiver < 110) activeAuras.push('💧H₂O');
+      if (hero.statusEffects && hero.statusEffects.length > 0) {
+        for (const eff of hero.statusEffects.slice(0, 2)) {
+          const effName = String((eff as unknown as { type?: string }).type || '');
+          if (effName.includes('BURN')) activeAuras.push('🔥Cháy');
+          else if (effName.includes('POISON') || effName.includes('CORRODE')) activeAuras.push('🧪Axit');
+          else if (effName.includes('SLOW') || effName.includes('FREEZE') || effName.includes('STUN')) activeAuras.push('❄️Khóa');
+        }
+      }
+      if (activeAuras.length > 0) {
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.85)';
+        ctx.beginPath();
+        ctx.roundRect(x - 36, y - 82, 72, 16, 6);
+        ctx.fill();
+        ctx.fillStyle = '#fde047';
+        ctx.font = 'bold 10px sans-serif';
+        ctx.fillText(activeAuras.slice(0, 2).join(' '), x, y - 74);
+      }
 
       // Level Badge (Integrated into Health Bar Header)
       ctx.beginPath();
@@ -2504,12 +2713,20 @@ export class MobaRenderer {
         ctx.shadowBlur = 0;
         ctx.fillText(txt.text, txt.pos.x, txt.pos.y - 4);
       } else {
-        ctx.fillStyle = txt.color;
-        ctx.font = txt.isCritical ? 'bold 18px sans-serif' : 'bold 14px sans-serif';
+        // Gravity-arcing punchy Genshin / Liên Quân style Floating Damage Numbers
+        const progress = Math.min(1, txt.lifeTimeSeconds / Math.max(0.1, txt.maxLifeTimeSeconds));
+        const arcOffsetY = -Math.sin(progress * Math.PI) * 18;
+        const popScale = progress < 0.18 ? 1.35 - progress * 1.5 : 1;
+        const fontSize = Math.round((txt.isCritical ? 21 : 15) * popScale);
+        ctx.font = `900 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, sans-serif`;
         ctx.textAlign = 'center';
-        ctx.shadowColor = '#000000';
-        ctx.shadowBlur = 6;
-        ctx.fillText(txt.text, txt.pos.x, txt.pos.y);
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = '#020617';
+        ctx.strokeText(txt.text, txt.pos.x, txt.pos.y + arcOffsetY);
+        ctx.fillStyle = txt.color || '#fde047';
+        ctx.shadowColor = txt.color || '#f59e0b';
+        ctx.shadowBlur = txt.isCritical ? 12 : 4;
+        ctx.fillText(txt.text, txt.pos.x, txt.pos.y + arcOffsetY);
       }
       ctx.restore();
     });
@@ -2627,8 +2844,8 @@ export class MobaRenderer {
 
     ctx.clearRect(0, 0, w, h);
 
-    // Background
-    ctx.fillStyle = '#0f172a';
+    // Background (Lush dark emerald jungle floor)
+    ctx.fillStyle = '#0a1f24';
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 2;
@@ -2637,9 +2854,17 @@ export class MobaRenderer {
     const scaleX = w / MAP_CONFIG.WIDTH;
     const scaleY = h / MAP_CONFIG.HEIGHT;
 
+    // Draw Diagonal Turquoise Solvent River on minimap
+    ctx.strokeStyle = 'rgba(14, 165, 233, 0.55)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(w, 0);
+    ctx.lineTo(0, h);
+    ctx.stroke();
+
     // Draw Lane lines on minimap
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 5;
     // Mid
     ctx.beginPath();
     ctx.moveTo(260 * scaleX, 2140 * scaleY);
@@ -2657,6 +2882,19 @@ export class MobaRenderer {
     ctx.lineTo(2060 * scaleX, 2060 * scaleY);
     ctx.lineTo(2140 * scaleX, 260 * scaleY);
     ctx.stroke();
+
+    // Elemental Nexus Cores on minimap
+    (['BLUE', 'RED'] as const).forEach((team) => {
+      const core = engine.cores[team];
+      if (!core || core.destroyed) return;
+      ctx.fillStyle = team === 'BLUE' ? '#00f0ff' : '#ff4d4d';
+      ctx.beginPath();
+      ctx.arc(core.pos.x * scaleX, core.pos.y * scaleY, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    });
 
     // Turrets on minimap
     engine.turrets.forEach(t => {

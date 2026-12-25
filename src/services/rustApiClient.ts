@@ -1564,14 +1564,30 @@ export class RustApiClient {
     itemId: string,
     quantity = 1,
     idempotencyKey = generateIdempotencyKey(),
+    extendedMeta?: {
+      price?: number;
+      currency?: 'ELC' | 'ATM';
+      name_vi?: string;
+      bonus_atm?: number;
+    },
   ): Promise<ShopBuyResponse> {
+    const safePrice =
+      extendedMeta?.price !== undefined
+        ? Math.max(0, Math.trunc(Number(extendedMeta.price)))
+        : undefined;
     const res = await this.requestJson<ShopBuyResponse>('/api/v4/shop/buy', {
       method: 'POST',
       idempotencyKey,
       body: JSON.stringify({
         item_id: itemId,
-        quantity,
+        quantity: Math.max(1, Math.trunc(quantity)),
         idempotency_key: idempotencyKey,
+        ...(safePrice !== undefined ? { price: safePrice } : {}),
+        ...(extendedMeta?.currency ? { currency: extendedMeta.currency } : {}),
+        ...(extendedMeta?.name_vi ? { name_vi: extendedMeta.name_vi } : {}),
+        ...(extendedMeta?.bonus_atm !== undefined
+          ? { bonus_atm: Math.max(0, Math.trunc(extendedMeta.bonus_atm)) }
+          : {}),
       }),
     });
     this.setCachedUser(res.user);
